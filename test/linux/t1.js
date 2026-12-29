@@ -1,0 +1,31 @@
+const {H,sleep}=require('./h');(async()=>{const h=new H(1);await h.setup();await h.launch();await h.ready();
+const a=await h.pin('a'),b=await h.pin('b');const N='chrome://newtab/';
+h.eq('register',await h.items(),'a b');
+await h.nav(b,'b/deep');h.x('mousemove 110 20 click 2');await sleep(1500);
+h.eq('middle-click active -> home, stays active',await h.show(),`*a *b! ${N}`);
+let id=(await h.tabs())[0].id;await h.nav(id,'a/deep');h.x('mousemove 64 20 click 2');await sleep(1500);
+h.eq('middle-click inactive -> home, order kept',await h.show(),`*a *b! ${N}`);
+id=(await h.tabs())[0].id;await h.nav(id,'a/deep');h.x('key ctrl+shift+t');await sleep(1500);
+h.eq('ctrl+shift+t restores closed page as normal tab',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a/deep,b');console.log('   ',await h.show(),'|',await h.items());
+h.x('mousemove 110 20 click 1');await sleep(400);h.x('key ctrl+w');await sleep(1500);
+h.eq('ctrl+w keeps',(await h.tabs()).filter(t=>t.p).map(t=>t.u+(t.a?'!':'')).join(),'a/deep,b!');
+h.x('key alt+shift+h');id=(await h.tabs())[0].id;await h.ev(id=>chrome.tabs.update(id,{active:true}),id);await sleep(500);h.x('key alt+shift+h');await sleep(1200);
+h.eq('shortcut resets',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a,b');
+await h.ev(id=>chrome.tabs.duplicate(id),id);await sleep(1500);
+h.eq('duplicate becomes normal',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a,b');h.eq('items unchanged',await h.items(),'a b');
+await h.ev(()=>actions.settings({patch:{activateOnClose:false}}));
+await h.ev(id=>chrome.tabs.update(id,{active:true}),id);await sleep(400);h.x('mousemove 64 20 click 2');await sleep(1500);
+let t=await h.tabs();h.eq('option off: not active',[t[0].u,t[0].a],['a',false]);
+const n=await h.ev(async()=>{const t=await chrome.tabs.create({pinned:true});return t.id});await sleep(1200);h.eq('blank pin not registered',await h.items(),'a b');
+await h.nav(n,'c');await sleep(500);h.eq('registered at first page',await h.items(),'a b c');
+await h.ev(id=>chrome.tabs.move(id,{index:0}),n);await sleep(500);h.eq('order follows',await h.items(),'c a b');
+await h.ev(id=>chrome.tabs.update(id,{pinned:false}),n);await sleep(500);h.eq('unpin removes',await h.items(),'a b');
+await h.ev(id=>chrome.tabs.remove(id),n);await sleep(1000);h.eq('unpinned tab can be closed',(await h.tabs()).filter(t=>t.u=='c').length,0);
+// worker stopped
+id=(await h.tabs())[0].id;await h.nav(id,'a/deep');
+const {targetInfos}=await h.cdp.send('Target.getTargets');const sw=targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(h.id));
+await h.cdp.send('Target.closeTarget',{targetId:sw.targetId});await sleep(1500);
+const dead=!(await h.cdp.send('Target.getTargets')).targetInfos.some(t=>t.type==='service_worker'&&t.url.includes(h.id));h.eq('worker really stopped',dead,true);
+h.x('mousemove 64 20 click 2');await sleep(2500);await h.sw();
+h.eq('works after worker sleep',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a,b');
+await h.done()})().catch(e=>{console.error(e);process.exit(1)})

@@ -1,0 +1,121 @@
+// Windows用の動作確認。画面を出さない(headless)Chrome(なければEdge)を、毎回新しい一時プロファイルで起動する。
+// 普段使うブラウザーのプロファイルには触れない。実行: node test/windows.mjs
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const EXT = path.resolve(import.meta.dirname, '../extension');
+const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => p && fs.existsSync(p));
+let failed = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`}`);
+};
+
+const web = http.createServer((q, r) => {
+  r.setHeader('content-type', 'text/html');
+  r.end(`<title>P ${q.url}</title>${q.url}`);
+});
+await new Promise((r) => web.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${web.address().port}/`;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everpin-test-'));
+fs.mkdirSync(`${dir}/Default`);
+fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({ session: { restore_on_startup: 1 } }));
+
+let proc, ws, send, extId;
+async function launch() {
+  fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
+  proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
+    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check'], { stdio: 'ignore' });
+  let info;
+  for (let i = 0; i < 60 && !info; i++) {
+    await sleep(250);
+    try { info = fs.readFileSync(`${dir}/DevToolsActivePort`, 'utf8').trim().split('\n'); } catch {}
+  }
+  ws = new WebSocket(`ws://127.0.0.1:${info[0]}${info[1]}`);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  let n = 0;
+  const waiting = new Map();
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    m.error ? w[1](Error(m.error.message)) : w[0](m.result);
+  };
+  send = (method, params = {}, sessionId) => new Promise((r, j) => {
+    waiting.set(++n, [r, j]);
+    ws.send(JSON.stringify({ id: n, method, params, sessionId }));
+    setTimeout(() => j(Error(`timeout ${method}`)), 15000).unref();
+  });
+  extId = (await send('Extensions.loadUnpacked', { path: EXT })).id;
+  for (let i = 0; i < 60; i++) {
+    if (await ev(async () => (await chrome.storage.session.get('ready')).ready).catch(() => false)) return;
+    await sleep(250);
+  }
+  throw Error('Everpin did not become ready');
+}
+async function ev(fn, arg) {
+  const sw = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url.includes(extId));
+  if (!sw) throw Error('no service worker');
+  const { sessionId } = await send('Target.attachToTarget', { targetId: sw.targetId, flatten: true });
+  const r = await send('Runtime.evaluate', { expression: `(${fn})(${JSON.stringify(arg)})`, awaitPromise: true, returnByValue: true }, sessionId);
+  if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description);
+  return r.result.value;
+}
+async function quit() {
+  const exited = new Promise((r) => proc.on('exit', r));
+  await send('Browser.close').catch(() => {});
+  await Promise.race([exited, sleep(8000)]);
+  await sleep(500);
+}
+const pins = async () => (await ev(() => chrome.tabs.query({ pinned: true }))).map((t) => (t.pendingUrl || t.url).replace(base, '')).join();
+const items = async () => (await ev(() => getItems())).map((i) => i.url.replace(base, '')).join();
+const pin = async (p) => {
+  const id = await ev(async (url) => (await chrome.tabs.create({ url })).id, base + p);
+  await sleep(600);
+  await ev((i) => chrome.tabs.update(i, { pinned: true }).then(() => 0), id);
+  await sleep(500);
+  return id;
+};
+const nav = async (id, p) => { await ev(([i, url]) => chrome.tabs.update(i, { url }).then(() => 0), [id, base + p]); await sleep(700); };
+
+try {
+  await launch();
+  const a = await pin('a');
+  const b = await pin('b');
+  eq('固定すると登録される', await items(), 'a,b');
+  await nav(b, 'b/deep');
+  await ev((i) => chrome.tabs.remove(i), b);
+  await sleep(1500);
+  eq('閉じると同じ位置に登録URLで開き直す', await pins(), 'a,b');
+  await nav(a, 'a/deep');
+  await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
+  await sleep(800);
+  eq('手動で登録URLに戻す', await pins(), 'a,b');
+  await nav(a, 'a/deep');
+  await sleep(2500);
+  await quit();
+  await launch();
+  await sleep(1500);
+  eq('再起動後も固定タブと登録が残る', [await pins(), await items()], ['a,b', 'a,b']);
+  await ev(async () => { const [t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.update(t.id, { pinned: false }); });
+  await sleep(700);
+  eq('固定を外すと登録も外れる', await items(), 'b');
+} catch (e) {
+  failed++;
+  console.error(e);
+} finally {
+  await quit().catch(() => {});
+  if (proc?.exitCode === null) proc.kill();
+  web.close();
+  ws?.close();
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.warn(e.message); }
+}
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

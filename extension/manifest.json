@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Everpin（試作版）",
+  "version": "0.1.2",
+  "description": "固定タブに登録URLを持たせ、閉じても消えず、いつでも登録URLへ戻せるようにします。",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "tabs",
+    "storage",
+    "favicon"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Everpin",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "commands": {
+    "reset-current": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "表示中の固定タブを登録URLに戻す"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

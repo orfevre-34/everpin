@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Everpin</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<h1>登録中の固定タブ</h1>
+<ul id="list"></ul>
+<p id="empty" hidden>まだ登録がありません。タブを右クリックして「固定」を選ぶと、そのときのURLが登録されます。</p>
+<p id="error" role="alert" hidden></p>
+<fieldset>
+  <legend>動作</legend>
+  <label><input type="checkbox" id="resetOnStartup"> Chromeの起動時に登録URLへ戻す</label>
+  <label><input type="checkbox" id="activateOnClose"> 表示中の固定タブを閉じたら、そのタブを表示し続ける</label>
+</fieldset>
+<script src="popup.js"></script>
+</body>
+</html>

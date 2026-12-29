@@ -1,0 +1,354 @@
+// Everpin: 固定タブに「登録URL」を持たせる。
+//
+// 保存データ
+//   storage.local   items:    [{ id, url, title, lastUrl, prevUrl }]  並び順 = 固定タブの並び順
+//                   settings: { resetOnStartup, activateOnClose }
+//   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
+//                   active:   { [windowId]: tabId }
+//                   ready:    初期化が済んだか
+//
+// イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
+// 処理時点のブラウザに問い合わせるため、遅れて届いたイベントを処理しても結果は変わらない。
+
+const DEFAULTS = { resetOnStartup: true, activateOnClose: true };
+const { local, session } = chrome.storage;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let queue = Promise.resolve();
+function enqueue(fn) {
+  const run = queue.then(fn);
+  queue = run.catch((e) => console.warn('[Everpin]', e));
+  return run;
+}
+
+// ---- 保存データ ----
+const getItems = async () => (await local.get('items')).items ?? [];
+const setItems = (items) => local.set({ items });
+const getSettings = async () => ({ ...DEFAULTS, ...(await local.get('settings')).settings });
+const getBind = async () => (await session.get('bind')).bind ?? {};
+const setBind = (bind) => session.set({ bind });
+
+// ---- タブの補助 ----
+const tabUrl = (tab) => tab.pendingUrl || tab.url || '';
+const canRegister = (url) =>
+  /^(https?|file|chrome|chrome-extension):/.test(url) && !/^chrome:\/\/(newtab|new-tab-page)/.test(url);
+const getTab = (id) => chrome.tabs.get(id).catch(() => null);
+const pinnedTabs = async () =>
+  (await chrome.tabs.query({ pinned: true, windowType: 'normal' })).filter((t) => !t.incognito);
+const normalWindows = async () =>
+  (await chrome.windows.getAll({ windowTypes: ['normal'] })).filter((w) => !w.incognito);
+
+// ドラッグ中などは操作が一時的に拒否されるため、少し待って再試行する。
+async function retry(fn) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= 20 || !/cannot be edited/i.test(e.message)) throw e;
+      await sleep(250);
+    }
+  }
+}
+
+// ---- 登録・解除・並び順 ----
+async function register(tab) {
+  const url = tabUrl(tab);
+  if (!canRegister(url)) return;
+  const items = await getItems();
+  const item = { id: crypto.randomUUID(), url, title: tab.title || url, lastUrl: url };
+  await setItems([...items, item]);
+  await setBind({ ...(await getBind()), [tab.id]: item.id });
+  await syncOrder();
+}
+
+async function unregister(itemId) {
+  await setItems((await getItems()).filter((i) => i.id !== itemId));
+  const bind = await getBind();
+  for (const key of Object.keys(bind)) if (bind[key] === itemId) delete bind[key];
+  await setBind(bind);
+}
+
+async function patchItem(itemId, patch) {
+  await setItems((await getItems()).map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
+}
+
+// タブの並びを登録リストに反映する。タブのない項目は元の位置に残す。
+async function syncOrder() {
+  const bind = await getBind();
+  const items = await getItems();
+  const ordered = (await pinnedTabs())
+    .sort((a, b) => a.windowId - b.windowId || a.index - b.index)
+    .map((t) => items.find((i) => i.id === bind[t.id]))
+    .filter(Boolean);
+  const present = new Set(ordered);
+  const next = items.map((i) => (present.has(i) ? ordered.shift() : i));
+  if (next.some((i, n) => i !== items[n])) await setItems(next);
+}
+
+// ---- タブの作り直し ----
+// 開いた直後に自分で閉じるページがあっても、無限に作り直さないための歯止め。
+const recent = new Map();
+function tooFrequent(itemId) {
+  const now = Date.now();
+  const times = (recent.get(itemId) ?? []).filter((t) => now - t < 10000);
+  recent.set(itemId, [...times, now]);
+  return times.length >= 8;
+}
+
+async function openItem(item, windowId, active) {
+  const items = await getItems();
+  const bind = await getBind();
+  const before = new Set(items.slice(0, items.findIndex((i) => i.id === item.id)).map((i) => i.id));
+  const index = (await pinnedTabs()).filter((t) => t.windowId === windowId && before.has(bind[t.id])).length;
+  const tab = await retry(() => chrome.tabs.create({ windowId, index, url: item.url, pinned: true, active }));
+  await setBind({ ...(await getBind()), [tab.id]: item.id });
+  await patchItem(item.id, { prevUrl: item.lastUrl, lastUrl: item.url });
+  return tab;
+}
+
+async function resetTab(tabId, item) {
+  const tab = await getTab(tabId);
+  if (tab && tabUrl(tab) !== item.url) await retry(() => chrome.tabs.update(tabId, { url: item.url }));
+}
+
+// ---- 照合 ----
+// 登録リストと実際の固定タブを突き合わせ、足りないタブを作り、余分なタブを片付ける。
+async function reconcile({ startup = false, reset = false } = {}) {
+  const tabs = await pinnedTabs();
+  const items = await getItems();
+  const old = await getBind();
+  const bind = {};
+  for (const t of tabs) if (items.some((i) => i.id === old[t.id])) bind[t.id] = old[t.id];
+
+  const freeTabs = () => tabs.filter((t) => !bind[t.id]);
+  const missing = () => {
+    const used = new Set(Object.values(bind));
+    return items.filter((i) => !used.has(i.id));
+  };
+  const origin = (u) => {
+    try { return new URL(u).origin; } catch { return null; }
+  };
+  // 確実な手掛かりから順に対応付ける。
+  const rules = [
+    (t, i) => tabUrl(t) === i.lastUrl,
+    (t, i) => tabUrl(t) === i.url,
+    (t, i) => startup && origin(tabUrl(t)) !== 'null' && origin(tabUrl(t)) === origin(i.url),
+  ];
+  for (const rule of rules) {
+    for (const item of missing()) {
+      const hit = freeTabs().find((t) => rule(t, item));
+      if (hit) bind[hit.id] = item.id;
+    }
+  }
+  await setBind(bind);
+
+  // 登録済みのタブの写し（起動時の重複、タブの複製、Ctrl+Shift+Tでの復元）か、新しい固定タブか。
+  for (const tab of freeTabs()) {
+    const url = tabUrl(tab);
+    const copy = items.some((i) => [i.url, i.lastUrl, i.prevUrl].includes(url));
+    if (!copy) await register(tab);
+    else if (startup) await chrome.tabs.remove(tab.id).catch(() => {});
+    else await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
+  }
+
+  if (reset) {
+    for (const [tabId, itemId] of Object.entries(bind)) {
+      await resetTab(Number(tabId), items.find((i) => i.id === itemId));
+    }
+  }
+
+  const windows = await normalWindows();
+  if (!windows.length) return;
+  const target = windows.find((w) => w.focused) ?? windows[0];
+  for (const item of missing()) {
+    if (tooFrequent(item.id)) continue;
+    await openItem(item, target.id, false).catch((e) => console.warn('[Everpin]', item.url, e));
+  }
+  await syncOrder();
+}
+
+// 起動直後はタブが順次復元されるため、増減が1秒止まるまで待つ（最長8秒）。
+async function settle() {
+  let last = '';
+  let stable = 0;
+  for (let i = 0; i < 32 && stable < 4; i++) {
+    const now = (await chrome.tabs.query({})).map((t) => t.id).join();
+    stable = now === last ? stable + 1 : 0;
+    last = now;
+    await sleep(250);
+  }
+}
+
+// ---- 初期化 ----
+let browserStarted = false;
+let initDone = false;
+let initPromise;
+function init() {
+  return (initPromise ??= enqueue(async () => {
+    const firstRun = !(await session.get('ready')).ready;
+    if (firstRun) {
+      await settle();
+      const { resetOnStartup } = await getSettings();
+      await reconcile({ startup: browserStarted, reset: browserStarted && resetOnStartup });
+      const active = {};
+      for (const t of await chrome.tabs.query({ active: true })) active[t.windowId] = t.id;
+      await session.set({ ready: true, active });
+    }
+    initDone = true;
+    return firstRun;
+  }));
+}
+
+function on(event, handler) {
+  event.addListener(async (...args) => {
+    const early = !initDone;
+    const duringStartup = (await init()) && early;
+    enqueue(() => handler(...args, duringStartup)).catch(() => {});
+  });
+}
+
+chrome.runtime.onStartup.addListener(() => {
+  browserStarted = true;
+  init();
+});
+chrome.runtime.onInstalled.addListener(() => init());
+
+// ---- イベント ----
+// 別のウィンドウへ移すと固定が外れることがある。利用者による固定解除と区別し、固定し直す。
+const moving = new Set();
+chrome.tabs.onDetached.addListener((tabId) => {
+  moving.add(tabId);
+  setTimeout(() => moving.delete(tabId), 5000);
+});
+const repin = (tabId) => retry(() => chrome.tabs.update(tabId, { pinned: true }));
+
+on(chrome.tabs.onUpdated, async (tabId, change) => {
+  if (!('pinned' in change || change.url || change.title)) return;
+  const tab = await getTab(tabId);
+  if (!tab || tab.incognito) return;
+  const itemId = (await getBind())[tabId];
+  if (itemId && !tab.pinned) return moving.has(tabId) ? repin(tabId) : unregister(itemId);
+  if (itemId) {
+    const url = tabUrl(tab);
+    const item = (await getItems()).find((i) => i.id === itemId);
+    if (!item) return;
+    const patch = {};
+    if (url && url !== item.lastUrl) patch.lastUrl = url;
+    if (url === item.url && tab.title && tab.title !== item.title) patch.title = tab.title;
+    if (Object.keys(patch).length) await patchItem(itemId, patch);
+    return;
+  }
+  // 固定した瞬間、または空のタブを固定した後に最初のページを開いた時点で登録する。
+  if (tab.pinned && ('pinned' in change || change.url)) await register(tab);
+});
+
+on(chrome.tabs.onCreated, async (created) => {
+  if (!created.pinned || created.incognito || (await getBind())[created.id]) return;
+  await sleep(300);
+  await reconcile();
+});
+
+on(chrome.tabs.onRemoved, async (tabId, info) => {
+  const { active = {} } = await session.get('active');
+  const wasActive = active[info.windowId] === tabId;
+  const bind = await getBind();
+  const itemId = bind[tabId];
+  if (!itemId) return;
+  delete bind[tabId];
+  await setBind(bind);
+
+  if (info.isWindowClosing) {
+    // Chrome自体の終了なら、この待ち時間のうちに終わる。別のウィンドウが残っていればそちらに開き直す。
+    await sleep(1000);
+    return reconcile();
+  }
+  const item = (await getItems()).find((i) => i.id === itemId);
+  if (!item || tooFrequent(itemId)) return;
+  const { activateOnClose } = await getSettings();
+  try {
+    await openItem(item, info.windowId, wasActive && activateOnClose);
+  } catch {
+    // ウィンドウ最後のタブだった場合は、ウィンドウごと消えている。
+    await sleep(1000);
+    await reconcile();
+  }
+});
+
+on(chrome.tabs.onActivated, async ({ tabId, windowId }) => {
+  const { active = {} } = await session.get('active');
+  await session.set({ active: { ...active, [windowId]: tabId } });
+});
+
+on(chrome.tabs.onMoved, syncOrder);
+on(chrome.tabs.onAttached, async (tabId) => {
+  if ((await getBind())[tabId] && (await getTab(tabId))?.pinned === false) await repin(tabId);
+  await syncOrder();
+});
+
+on(chrome.tabs.onReplaced, async (addedId, removedId) => {
+  const bind = await getBind();
+  if (!bind[removedId]) return;
+  bind[addedId] = bind[removedId];
+  delete bind[removedId];
+  await setBind(bind);
+});
+
+// 全ウィンドウを閉じてもChromeが常駐している場合、開き直しても onStartup は発生しない。
+on(chrome.windows.onCreated, async (win, duringStartup) => {
+  if (duringStartup || win.type !== 'normal' || win.incognito) return;
+  if ((await normalWindows()).length !== 1) return;
+  await settle();
+  const { resetOnStartup } = await getSettings();
+  await reconcile({ startup: true, reset: resetOnStartup });
+});
+
+on(chrome.commands.onCommand, async (command) => {
+  if (command !== 'reset-current') return;
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab) await actions.reset({ itemId: (await getBind())[tab.id] });
+});
+
+// ---- ポップアップからの操作 ----
+async function find(itemId) {
+  const item = (await getItems()).find((i) => i.id === itemId);
+  const key = Object.entries(await getBind()).find(([, id]) => id === itemId)?.[0];
+  return { item, tab: key ? await getTab(Number(key)) : null };
+}
+
+const actions = {
+  async open({ itemId, windowId }) {
+    const { item, tab } = await find(itemId);
+    if (!item) return;
+    if (!tab) return void (await openItem(item, windowId, true));
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  },
+  async reset({ itemId }) {
+    const { item, tab } = await find(itemId);
+    if (item && tab) await resetTab(tab.id, item);
+  },
+  async setHome({ itemId }) {
+    const { item, tab } = await find(itemId);
+    if (item && tab && canRegister(tabUrl(tab))) {
+      await patchItem(itemId, { url: tabUrl(tab), title: tab.title || tabUrl(tab) });
+    }
+  },
+  async remove({ itemId }) {
+    const { tab } = await find(itemId);
+    await unregister(itemId);
+    if (tab) await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
+  },
+  async settings({ patch }) {
+    await local.set({ settings: { ...(await getSettings()), ...patch } });
+  },
+};
+
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (!Object.hasOwn(actions, msg?.type)) return;
+  init()
+    .then(() => enqueue(() => actions[msg.type](msg)))
+    .then(() => reply({ ok: true }), (e) => reply({ ok: false, error: String(e) }));
+  return true;
+});
+
+init();
