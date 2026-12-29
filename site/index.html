@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Everpin</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="固定タブに「戻る場所」を持たせるChrome拡張機能です。閉じても消えず、いつでも最初のページに戻せます。">
+<meta name="description" content="いつものページに戻る固定タブを作るChrome拡張機能">
 <meta name="theme-color" content="#0f8060">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -27,7 +27,7 @@
     <div class="slot"></div>
     <div class="card pull" style="--r:-2deg">
       <h1>Everpin</h1>
-      <p>固定タブに、戻る場所を。</p>
+      <p>いつものページに戻る固定タブ</p>
     </div>
     <span class="wave"></span>
     <svg class="pin" viewBox="0 0 128 128" aria-hidden="true">
@@ -49,7 +49,7 @@
 
 <main>
   <section class="scene wide" id="close" style="--c:var(--t1)">
-    <h2>閉じても、戻る。</h2>
+    <h2>閉じても消えない</h2>
     <div class="stage">
       <div class="window"><div class="strip"></div><div class="page" aria-hidden="true"></div></div>
       <div class="keys">
@@ -60,7 +60,7 @@
   </section>
 
   <section class="scene" id="home" style="--c:var(--t3)">
-    <h2>ひと押しで、最初のページへ。</h2>
+    <h2>ワンクリックで元のページへ</h2>
     <div class="stage">
       <div class="bar">
         <div class="address"><span data-fav="notes"></span><b>notes.example</b><span class="path">/2026/12/29</span></div>
@@ -74,7 +74,7 @@
   </section>
 
   <section class="scene" id="start" style="--c:var(--t2)">
-    <h2>起動したら、そろう。</h2>
+    <h2>起動時にタブを復元</h2>
     <div class="stage">
       <div class="window" aria-hidden="true"><div class="strip"></div><div class="page" style="--k:#3b78c9"><div class="bars"><i></i><i></i><i></i></div></div></div>
       <button class="go power" aria-label="ブラウザーを起動し直す"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7 6a8 8 0 1 0 10 0"/></svg></button>
@@ -82,12 +82,12 @@
   </section>
 
   <section class="scene" id="order" style="--c:var(--t0)">
-    <h2>並べたとおりに。</h2>
+    <h2>好きな順に並べ替え</h2>
     <div class="stage"><div class="strip" aria-hidden="true"></div><div class="tiles"></div></div>
   </section>
 
   <section class="scene" id="icon" style="--c:var(--t4)">
-    <h2>アイコンは、好きなものに。</h2>
+    <h2>絵文字も画像もアイコンに</h2>
     <div class="stage">
       <div class="big" aria-hidden="true"><span class="face"></span><i></i></div>
       <div class="picks">
@@ -95,15 +95,23 @@
       </div>
     </div>
   </section>
+
+  <section class="scene wide" id="sync" style="--c:var(--t5)">
+    <h2>どの端末でも同じ並び</h2>
+    <div class="stage"><div class="devices">
+      <div><div class="device"><div class="tiles"></div></div><div class="foot-bar"></div></div>
+      <div><div class="device"><div class="tiles"></div></div><div class="foot-bar"></div></div>
+    </div></div>
+  </section>
 </main>
 
 <footer class="end green">
-  <h2>開発者のサーバーは、<wbr>ありません。</h2>
+  <h2>開発者への送信なし</h2>
   <div class="calls">
     <a class="btn" href="" hidden>Chromeに追加</a>
     <a class="btn line" href="privacy/">プライバシーポリシー</a>
   </div>
-  <p class="note">閉じたタブは新しく開き直すため、入力途中の内容と「戻る」の履歴は残りません。chrome:// のページとChromeウェブストアでは、アイコンを変えられません。</p>
+  <p class="note">閉じたタブの入力内容と「戻る」の履歴は復元の対象外です。chrome:// のページとChromeウェブストアではアイコンを変更できません。端末間の同期にはブラウザーの同期機能を使います。</p>
   <div class="foot"><a href="https://github.com/orfevre-34/everpin">ソースコード</a><a href="https://github.com/orfevre-34/everpin/issues">問い合わせ</a></div>
 </footer>
 <script src="site.js"></script>

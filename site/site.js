@@ -72,7 +72,7 @@ function preview(scene, play) {
   }
 }
 
-/* 閉じても、戻る */
+/* 閉じても消えない */
 {
   const scene = $('#close'), strip = $('.strip', scene), page = $('.page', scene), ids = ['mail', 'calendar', 'notes', 'music', 'chat'];
   strip.innerHTML = ids.map(id => `<button class="tab" data-id="${id}" aria-label="${SITES[id][0]}">${fav(id)}</button>`).join('');
@@ -105,7 +105,7 @@ function preview(scene, play) {
   preview(scene, async () => { const key = $('.key', scene); key.classList.add('down'); await wait(160); key.classList.remove('down'); close(); });
 }
 
-/* ひと押しで、最初のページへ */
+/* ワンクリックで元のページへ */
 {
   const scene = $('#home');
   const set = home => {
@@ -117,7 +117,7 @@ function preview(scene, play) {
   preview(scene, () => set(true));
 }
 
-/* 起動したら、そろう */
+/* 起動時にタブを復元 */
 {
   const scene = $('#start'), strip = $('.strip', scene), power = $('.power', scene);
   strip.innerHTML = ['mail', 'calendar', 'notes', 'music', 'chat'].map((id, i) => `<span class="tab${i ? '' : ' on'}">${fav(id)}</span>`).join('');
@@ -137,32 +137,34 @@ function preview(scene, play) {
   preview(scene, run);
 }
 
-/* 並べたとおりに */
-{
-  const scene = $('#order'), box = $('.tiles', scene), strip = $('.strip', scene);
-  let order = Object.keys(SITES);
-  box.innerHTML = order.map(id => `<button class="tile" data-id="${id}" aria-label="${SITES[id][0]}" aria-keyshortcuts="ArrowLeft ArrowRight">${fav(id)}</button>`).join('');
-  strip.innerHTML = order.map(id => fav(id)).join('');
-  const tiles = Object.fromEntries([...box.children].map(t => [t.dataset.id, t]));
-  const marks = Object.fromEntries(order.map((id, i) => [id, strip.children[i]]));
-  const place = () => order.forEach((id, i) => {
-    tiles[id].style.setProperty('--col', i % 3);
-    tiles[id].style.setProperty('--row', Math.floor(i / 3));
-    marks[id].style.setProperty('--n', i);
+/* 並べ替え。boxesのどれを動かしても、ほかのboxesとstripが少し遅れてそろう。 */
+function sortable(boxes, strip) {
+  const ids = Object.keys(SITES);
+  let order = ids;
+  for (const box of boxes) box.innerHTML = ids.map((id, i) => `<button class="tile" data-id="${id}" style="--tone:var(--t${i})" aria-label="${SITES[id][0]}" aria-keyshortcuts="ArrowLeft ArrowRight">${fav(id)}</button>`).join('');
+  if (strip) strip.innerHTML = ids.map(id => fav(id)).join('');
+  const place = box => order.forEach((id, i) => {
+    const tile = box.children[ids.indexOf(id)];
+    tile.style.setProperty('--col', i % 3);
+    tile.style.setProperty('--row', Math.floor(i / 3));
   });
-  const move = (id, to) => {
+  const move = (id, to, box = boxes[0]) => {
     if (order[to] === undefined || order[to] === id) return;
     order = order.filter(o => o !== id);
     order.splice(to, 0, id);
-    place();
+    place(box);
+    for (const other of boxes) if (other !== box) setTimeout(place, calm ? 0 : 260, other);
+    if (strip) order.forEach((o, i) => strip.children[ids.indexOf(o)].style.setProperty('--n', i));
   };
-  place();
-  for (const [id, tile] of Object.entries(tiles)) {
+  boxes.forEach(place);
+  if (strip) [...strip.children].forEach((mark, i) => mark.style.setProperty('--n', i));
+  for (const box of boxes) for (const tile of box.children) {
+    const id = tile.dataset.id;
     let grab = null;
     tile.addEventListener('pointerdown', e => {
       if (e.button) return;
-      const t = tile.getBoundingClientRect(), b = box.getBoundingClientRect();
-      grab = [e.clientX - (t.x - b.x), e.clientY - (t.y - b.y), t.width, t.height];
+      const t = tile.getBoundingClientRect(), b = box.getBoundingClientRect(), gap = (b.width - t.width * 3) / 2;
+      grab = [e.clientX - (t.x - b.x), e.clientY - (t.y - b.y), t.width + gap, t.height + gap];
       tile.style.setProperty('--x', t.x - b.x + 'px');
       tile.style.setProperty('--y', t.y - b.y + 'px');
       tile.setPointerCapture(e.pointerId);
@@ -173,19 +175,31 @@ function preview(scene, play) {
       const x = e.clientX - grab[0], y = e.clientY - grab[1];
       tile.style.setProperty('--x', x + 'px');
       tile.style.setProperty('--y', y + 'px');
-      const col = Math.min(2, Math.max(0, Math.round(x / (grab[2] + 12)))), row = Math.min(1, Math.max(0, Math.round(y / (grab[3] + 12))));
-      move(id, row * 3 + col);
+      const col = Math.min(2, Math.max(0, Math.round(x / grab[2]))), row = Math.min(1, Math.max(0, Math.round(y / grab[3])));
+      move(id, row * 3 + col, box);
     });
     tile.addEventListener('lostpointercapture', () => { grab = null; tile.classList.remove('held'); });
     tile.addEventListener('keydown', e => {
       const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-      if (step) { e.preventDefault(); move(id, order.indexOf(id) + step); }
+      if (step) { e.preventDefault(); move(id, order.indexOf(id) + step, box); }
     });
   }
+  return move;
+}
+
+/* 好きな順に並べ替え */
+{
+  const scene = $('#order'), move = sortable([$('.tiles', scene)], $('.strip', scene));
   preview(scene, () => move('recipe', 0));
 }
 
-/* アイコンは、好きなものに */
+/* どの端末でも同じ並び */
+{
+  const scene = $('#sync'), move = sortable([...scene.querySelectorAll('.tiles')]);
+  preview(scene, () => move('recipe', 0));
+}
+
+/* 絵文字も画像もアイコンに */
 {
   const scene = $('#icon'), face = $('.face', scene), picks = $('.picks', scene);
   const set = b => {
