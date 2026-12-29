@@ -186,9 +186,12 @@ try {
   // 0.2.8までの設定をどちらもオフにした状態から更新する。拡張機能の画面の更新ボタンと同じく、読み込み直す。
   await ev(() => chrome.storage.local.set({ settings: { resetOnStartup: false, activateOnClose: false } }));
   let saved = await ev(() => getItems());
+  const consent = () => ev(async () => (await chrome.storage.local.get('consent')).consent ?? null);
+  const agreedAt = await consent();
   fs.cpSync(SOURCE, EXT, { recursive: true });
   await ev(() => { setTimeout(() => chrome.runtime.reload(), 100); });
   await ready();
+  if (agreedAt) eq('同意済みなら、更新しても再び求めない', [asking, await consent(), await badge()], [false, agreedAt, '']);
   if (asking) {
     // 同意の仕組みがない0.5.1以前からの更新。同意するまでの間に、別のページへ移ったり、タブを閉じたりする。
     eq('更新の直後は同意待ちになり、登録と固定タブは残る', [await ev(() => getItems()), await pins(), await badge()], [saved, 'a,b', '!']);

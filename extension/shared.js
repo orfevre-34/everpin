@@ -38,5 +38,5 @@ const accessNote = (item) => {
   const hosts = [...new Set(iconSites(item).map((site) => site.split('/')[2]))].join('、');
   return `アイコンを変えるには、${hosts} のデータの読み取りと変更の許可が必要です（このサイトのみ）。`;
 };
-const PRIVACY_URL = ''; // プライバシーポリシーのURL。入れると、同意の画面にリンクが出る
+const PRIVACY_URL = 'https://everpin.orfevre.xyz/privacy/'; // 同意の画面のリンク先
 const TONES = 6; // popup.css の data-tone の数
