@@ -93,8 +93,8 @@ Chrome 123以降が必要です。
 
 ## 動作を確かめた環境
 
-- 自動テスト: Windows版のMicrosoft Edge 159（画面を出さないモード）
-- 実際の利用: Windows版の [ego lite](https://lite.ego.app)（Chromium 160）と0.5.2。登録、固定の解除、表示中の固定タブの中クリックによる復帰、0.5.1からの更新を確かめました。アイコンの変更と並べ替えは未確認です。
+- 自動テスト: WindowsのMicrosoft Edge 159（画面を出さないモード）
+- 実際の利用: Windowsの [ego lite](https://lite.ego.app)（Chromium 160）と0.5.2。登録、固定の解除、表示中の固定タブの中クリックによる復帰、0.5.1からの更新を確かめました。アイコンの変更と並べ替えは未確認です。
 - 同期: WindowsとMacの2台と0.5.2
 
 ## 開発

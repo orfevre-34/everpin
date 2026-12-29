@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SOURCE = process.env.EVERPIN_DIR ?? path.resolve(import.meta.dirname, '../extension'); // 確かめる拡張機能
-const FROM = process.env.EVERPIN_FROM ?? SOURCE; // 更新前の版。別の版からの更新を確かめるときに指定する
+const FROM = process.env.EVERPIN_FROM ?? SOURCE; // 更新前の拡張機能。別のバージョンからの更新を確かめるときに指定する
 const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => p && fs.existsSync(p));
 let failed = 0;

@@ -1,5 +1,5 @@
 // Chromeウェブストアへ提出するzipを作る。実行: node scripts/pack.mjs
-// extension/ の中身を、manifest.json がzipの直下に来る形で dist/everpin-<版番号>.zip に入れる。
+// extension/ の中身を、manifest.json がzipの直下に来る形で dist/everpin-<バージョン>.zip に入れる。
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -24,7 +24,7 @@ for (const name of files) {
   const body = zlib.deflateRawSync(data, { level: 9 });
   const file = Buffer.from(name);
   const common = Buffer.alloc(26);
-  common.writeUInt16LE(20, 0); // 展開に必要な版
+  common.writeUInt16LE(20, 0); // 展開に必要なバージョン
   common.writeUInt16LE(0x800, 2); // 名前はUTF-8
   common.writeUInt16LE(8, 4); // deflate
   common.writeUInt16LE(DATE, 8);

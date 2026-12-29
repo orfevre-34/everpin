@@ -1,4 +1,4 @@
-// 前の版からの更新。登録は残り、同意するまで止まり、同意の後にそのまま使える。引数: ポート 前の版のフォルダ
+// 前のバージョンからの更新。登録は残り、同意するまで止まり、同意の後にそのまま使える。引数: ポート 前のバージョンのフォルダ
 const {P,sleep}=require('./pop');const fs=require('fs'),cp=require('child_process');(async()=>{const now=process.env.EXT,old=process.argv[3];const dir='/tmp/hp-ext-'+process.pid;fs.cpSync(old,dir,{recursive:true});
 const H=require('./h');const h=new P(+process.argv[2]||25);await h.setup();h.unasked=true;h.path=dir;await h.launch();await h.ready();
 await h.pin('a');const b=await h.pin('b');await h.pin('other/c');await h.ev(u=>chrome.tabs.create({url:u}),h.u('x'));await sleep(500);const before=await h.items();
