@@ -10,7 +10,7 @@
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
 // 処理時点のブラウザに問い合わせるため、遅れて届いたイベントを処理しても結果は変わらない。
 
-importScripts('shared.js');
+importScripts('shared.js', 'icons.js');
 
 const { local, session } = chrome.storage;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -78,8 +78,10 @@ async function adopt(tab) {
 async function unregister(itemId) {
   await setItems((await getItems()).filter((i) => i.id !== itemId));
   const bind = await getBind();
-  for (const key of Object.keys(bind)) if (bind[key] === itemId) delete bind[key];
+  const tabIds = Object.keys(bind).filter((key) => bind[key] === itemId);
+  for (const key of tabIds) delete bind[key];
   await setBind(bind);
+  await clearIcon(itemId, tabIds.map(Number));
 }
 
 async function patchItem(itemId, patch) {
@@ -368,6 +370,16 @@ on(chrome.tabs.onReplaced, async (addedId, removedId) => {
   await chrome.tabs.remove(addedId);
 });
 
+// アイコンの差し替え。ページが変わるたびに、また許可が得られたときに当て直す。
+on(chrome.tabs.onUpdated, (tabId, { status, url, favIconUrl }) => {
+  if (status || url || (favIconUrl && !favIconUrl.startsWith('data:'))) return paintTab(tabId);
+});
+on(chrome.tabs.onReplaced, (addedId) => paintTab(addedId));
+on(chrome.permissions.onAdded, async () => {
+  await paintAll();
+  await chooseImage();
+});
+
 // 全ウィンドウを閉じてもChromeが常駐している場合、開き直しても onStartup は発生しない。
 on(chrome.windows.onCreated, async (win, duringStartup) => {
   if (duringStartup || win.type !== 'normal' || win.incognito) return;
@@ -399,15 +411,17 @@ const actions = {
     await register(tab);
   },
   // 「登録を外す」の取り消し。登録内容と並び順を元に戻す。
-  async restore({ item, position, tabId, windowId }) {
+  async restore({ item, icon, position, tabId, windowId }) {
     const items = await getItems();
     if (items.some((i) => i.id === item.id)) return;
     await setItems(items.toSpliced(position, 0, item));
+    if (icon) await saveIcon(item.id, icon);
     const tab = tabId ? await getTab(tabId) : null;
     if (!tab) return void (await openItem(item, windowId, false));
     await setBind({ ...(await getBind()), [tabId]: item.id });
     await retry(() => chrome.tabs.update(tabId, { pinned: true }));
     await retry(async () => chrome.tabs.move(tabId, { index: await indexFor(item.id, tab.windowId) }));
+    await paintTab(tabId);
   },
   async open({ itemId, windowId }) {
     const { item, tab } = await find(itemId);
@@ -437,7 +451,18 @@ const actions = {
     else if (next === current) title = tab.title || next;
     else if (site(next) !== site(item.url)) title = site(next) || next;
     await patchItem(itemId, { url: next, title, landed: undefined });
+    await releaseSites();
   },
+  // iconを省くと、サイト本来のアイコンに戻す。
+  async setIcon({ itemId, icon }) {
+    const { item, tab } = await find(itemId);
+    if (!item) return;
+    if (!icon) return clearIcon(itemId, tab ? [tab.id] : []);
+    await saveIcon(itemId, icon);
+    if (tab) await paintTab(tab.id);
+  },
+  chooseImage,
+  releaseSites,
   async remove({ itemId }) {
     const { tab } = await find(itemId);
     await unregister(itemId);

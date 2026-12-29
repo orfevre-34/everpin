@@ -24,4 +24,13 @@ const pageKey = (url) => url.replace(/[?#].*$/s, '');
 // urlと同じページをすでに登録している項目。exceptIdの項目は除く。
 const findRegistered = (items, url, exceptId) =>
   items.find((i) => i.id !== exceptId && pageKey(i.url) === pageKey(url));
+// アイコンの差し替えに許可が必要なサイト。転送される場合は転送先も含む。http(s)以外のページは差し替えられない。
+const iconSites = (item) => [
+  ...new Set(
+    [item.url, item.landed]
+      .filter((u) => /^https?:/.test(u ?? ''))
+      .map((u) => new URL(u))
+      .map(({ protocol, hostname }) => `${protocol}//${hostname}/*`)
+  ),
+];
 const TONES = 6; // popup.css の data-tone の数

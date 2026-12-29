@@ -71,24 +71,33 @@ async function launch() {
 async function ready() {
   // 起動途中のワーカーに接続すると応答しなくなることがあるため、準備ができたかどうかは拡張機能のページから確かめる。
   await sleep(3000);
-  const ok = await inPage(async () => {
+  const check = () => inPage(async () => {
+    if (!chrome.storage) return 'まだ'; // 拡張機能の読み込みが終わる前に開いた
     for (let i = 0; i < 80; i++) {
       if ((await chrome.storage.session.get('ready')).ready) return true;
       await new Promise((r) => setTimeout(r, 250));
     }
   });
-  if (!ok) throw Error('Everpin did not become ready');
+  let ok = 'まだ';
+  for (let i = 0; i < 10 && ok === 'まだ'; i++) {
+    if (i) await sleep(500);
+    ok = await check();
+  }
+  if (ok !== true) throw Error('Everpin did not become ready');
 }
-async function inPage(fn) {
-  const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html`, background: true });
+async function inPage(fn, page = 'popup.html') {
+  const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/${page}`, background: page === 'popup.html' });
   await sleep(500);
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const r = await send('Runtime.evaluate', { expression: `(${fn})()`, awaitPromise: true, returnByValue: true }, sessionId, 25000);
-  await send('Target.closeTarget', { targetId });
+  const r = await send('Runtime.evaluate', {
+    expression: `(async () => { while (document.readyState !== 'complete') await new Promise((r) => setTimeout(r, 50)); return (${fn})(); })()`, awaitPromise: true, returnByValue: true }, sessionId, 25000);
+  await send('Target.closeTarget', { targetId }).catch(() => {}); // 自分で閉じるページもある
+  if (r.exceptionDetails && fn !== WAKE) throw Error(r.exceptionDetails.exception?.description);
   return r.result.value;
 }
 // 休止中のワーカーは、拡張機能のページからメッセージを送って起こす。
-const wake = () => inPage(() => chrome.runtime.sendMessage({ type: 'reset' }));
+const WAKE = () => chrome.runtime.sendMessage({ type: 'reset' });
+const wake = () => inPage(WAKE);
 async function ev(fn, arg, tries = 10) {
   const worker = async () => (await send('Target.getTargets')).targetInfos
     .find((t) => t.type === 'service_worker' && t.url.includes(extId));
@@ -229,6 +238,9 @@ try {
   await nav(a, 'a/deep');
   await sleep(2500);
   await quit();
+  // 許可の画面は自動では操作できない。ここから先は、一時的な写しの側だけ、サイトへの許可を与えた状態にする。
+  const manifest = JSON.parse(fs.readFileSync(`${EXT}/manifest.json`, 'utf8'));
+  fs.writeFileSync(`${EXT}/manifest.json`, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
   await launch();
   for (let i = 0; i < 20 && (await pins()) !== 'a,b'; i++) await sleep(500); // 照合は、起動からしばらく後に行われる
   eq('再起動後も固定タブと登録が残る', [await pins(), await items()], ['a,b', 'a,b']);
@@ -237,6 +249,62 @@ try {
   await ev(() => enqueue(() => reconcile({ startup: true, reset: true })));
   await sleep(800);
   eq('起動時の照合で登録URLに戻す', [await pins(), await items()], ['a,b', 'a,b']);
+  // アイコンの差し替え
+  const shownIcon = () => ev(async () => {
+    const t = (await chrome.tabs.query({ pinned: true }))[1];
+    if (t.discarded) return '休止中';
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => [...document.querySelectorAll('link[rel="icon"]')].map((l) => l.href) });
+    const saved = Object.values(await getIcons()).map((i) => i.data);
+    return result.length === 1 && saved.length === 1 && result[0] === saved[0] ? '変更後' : result.length || saved.length ? JSON.stringify([result, saved]).slice(0, 200) : 'なし';
+  });
+  const bId = await ev(async () => (await getItems())[1].id);
+  await ev((id) => chrome.storage.session.set({ testItem: id }), bId);
+  await inPage(async () => {
+    const { testItem } = await chrome.storage.session.get('testItem');
+    await chrome.runtime.sendMessage({ type: 'setIcon', itemId: testItem, icon: emojiIcon('📅') });
+  });
+  await sleep(500);
+  eq('絵文字のアイコンに変わる', await shownIcon(), '変更後');
+  const bTab = async () => (await ev(() => chrome.tabs.query({ pinned: true })))[1];
+  await nav((await bTab()).id, 'b/deep');
+  eq('ページを移動してもアイコンが残る', await shownIcon(), '変更後');
+  await ev(async (i) => {
+    await chrome.tabs.update(i, { active: true });
+    await new Promise((r) => setTimeout(r, 400));
+    const [other] = await chrome.tabs.query({ pinned: false });
+    await chrome.tabs.update(other.id, { active: true });
+    await chrome.tabs.discard(i);
+  }, (await bTab()).id);
+  await sleep(2500);
+  eq('egoでの中クリックの後もアイコンが残る', [await pins(), await items(), await shownIcon()], ['a,b', 'a,b', '変更後']);
+  await ev(async () => {
+    const [other] = await chrome.tabs.query({ pinned: false });
+    await chrome.tabs.update(other.id, { active: true });
+  });
+  await sleep(1800);
+  await ev((i) => chrome.tabs.discard(i).then(() => 0), (await bTab()).id);
+  await sleep(1500);
+  eq('アイコンを変えたタブも、裏で休止したままにできる', await shownIcon(), '休止中');
+  await ev((i) => chrome.tabs.reload(i).then(() => 0), (await bTab()).id);
+  await sleep(1000);
+  await inPage(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
+    const x = c.getContext('2d');
+    for (let i = 0; i < 300; i++) { x.fillStyle = `hsl(${i * 7} 80% 50%)`; x.fillRect(i, (i * 37) % 200, 40, 40); }
+    history.replaceState(null, '', `#${itemId}`);
+    await take(new File([await new Promise((r) => c.toBlob(r))], 'x.png', { type: 'image/png' }));
+    await new Promise((r) => setTimeout(r, 200));
+  }, `image.html#${bId}`);
+  await sleep(700);
+  const picked = await ev(async () => { const [i] = Object.values(await getIcons()); return [!!i && !i.emoji, i?.data.length <= 7000]; });
+  eq('選んだ画像をアイコンにできる', [await shownIcon(), picked], ['変更後', [true, true]]);
+  await ev((id) => actions.setIcon({ itemId: id }), bId);
+  await sleep(400);
+  eq('アイコンを元に戻せる', await ev(async () => {
+    const t = (await chrome.tabs.query({ pinned: true }))[1];
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => document.querySelectorAll('[data-everpin-icon], [data-everpin-rel]').length });
+    return [result, Object.keys(await getIcons()).length];
+  }), [0, 0]);
   await ev(async () => { const [t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.update(t.id, { pinned: false }); });
   await sleep(700);
   eq('固定を外すと登録も外れる', await items(), 'b');

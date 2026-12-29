@@ -41,8 +41,16 @@
   <section class="panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div id="itemSheet">
       <div class="heading">
+        <button id="iconButton" aria-label="アイコンを変える" title="アイコン" aria-expanded="false" aria-controls="iconPicker"><span class="face"><img alt=""></span><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16 5l3 3L9 18z"/></svg></i></button>
+        <button id="iconAllow" class="round" aria-label="このサイトでアイコンを変えることを許可する" title="許可"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1M12 15v1.5"/></svg></button>
         <h2 id="sheetTitle"></h2>
         <button id="doRemove" class="round" aria-label="ピンを抜いて登録を外す" title="外す"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7M4 4l16 16"/></svg></button>
+      </div>
+      <div id="iconPicker" hidden>
+        <div id="emoji">
+          <button id="iconImage" aria-label="画像を選ぶ" title="画像"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M4 16l4.5-4.5L16 19M13.5 15l2.5-2.5l4 4M9 8.5h.01"/></svg></button>
+          <button id="iconReset" aria-label="元のアイコンに戻す" title="元に戻す"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        </div>
       </div>
       <form id="urlForm" novalidate>
         <input id="urlInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="登録URL" aria-describedby="urlError">
@@ -67,6 +75,7 @@
   <button class="toast"><img alt=""><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
 </template>
 <script src="shared.js"></script>
+<script src="picker.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

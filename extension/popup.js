@@ -7,13 +7,13 @@ const favicon = (url) => chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURICo
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 // ---- 状態 ----
-let view = { items: [], tabs: new Map(), now: null, nowItem: null, twin: null };
+let view = { items: [], icons: {}, locked: new Set(), tabs: new Map(), now: null, nowItem: null, twin: null };
 let sheet = null; // null | 登録項目のid
 let busy = false; // ピンの動きの途中は、描き直しを終わりまで待つ
 
 async function load() {
-  const [{ items = [] }, { bind = {} }, pinned, [now]] = await Promise.all([
-    chrome.storage.local.get('items'),
+  const [{ items = [], icons = {} }, { bind = {} }, pinned, [now]] = await Promise.all([
+    chrome.storage.local.get(['items', 'icons']),
     chrome.storage.session.get('bind'),
     chrome.tabs.query({ pinned: true }),
     chrome.tabs.query({ active: true, currentWindow: true }),
@@ -22,8 +22,15 @@ async function load() {
   const nowItem = items.find((i) => i.id === bind[now?.id]) ?? null;
   // 今のタブとは別の固定タブで、同じページが登録済みなら、その項目。
   const twin = now && !nowItem ? findRegistered(items, tabUrl(now)) ?? null : null;
-  view = { items, tabs, now, nowItem, twin };
+  // アイコンを変えてあるのに、サイトへの許可がなくタブに反映できていない項目。
+  const locked = new Set();
+  await Promise.all(items.map(async ({ id }, n) => {
+    const origins = iconSites(items[n]);
+    if (icons[id] && origins.length && !(await chrome.permissions.contains({ origins }))) locked.add(id);
+  }));
+  view = { items, icons, locked, tabs, now, nowItem, twin };
 }
+const iconOf = (item) => view.icons[item.id]?.data ?? favicon(item.url);
 const isAway = (item) => {
   const tab = view.tabs.get(item.id);
   return !!tab && !isHome(item, tabUrl(tab));
@@ -81,7 +88,7 @@ function renderTiles() {
     el.classList.toggle('away', isAway(item));
     el.classList.toggle('twin', item.id === view.twin?.id);
     set(el.querySelector('b'), 'textContent', item.title);
-    attr(el.querySelector('img'), 'src', favicon(item.url));
+    attr(el.querySelector('img'), 'src', iconOf(item));
     attr(el.querySelector('.open'), 'title', item.url);
     attr(el.querySelector('.open'), 'aria-label', `${item.title}のタブを表示`);
     attr(el.querySelector('.menu'), 'aria-label', `${item.title}の操作`);
@@ -119,7 +126,7 @@ function renderNow() {
   set($('nowTitle'), 'textContent', now?.title || url || 'ページがありません');
   set($('nowUrl'), 'textContent', shortUrl(url));
   attr($('nowUrl'), 'title', url);
-  attr($('nowIcon'), 'src', favicon(url));
+  attr($('nowIcon'), 'src', nowItem ? view.icons[nowItem.id]?.data ?? favicon(url) : favicon(url));
   if (!drag) setPhase(nowItem || view.twin ? 'in' : 'out');
 }
 
@@ -130,6 +137,13 @@ function renderSheet() {
   $('app').inert = !!sheet;
   if (item) {
     set($('sheetTitle'), 'textContent', item.title);
+    attr($('iconButton').querySelector('img'), 'src', iconOf(item));
+    attr($('iconButton'), 'aria-expanded', String(picking));
+    $('iconButton').disabled = !iconSites(item).length;
+    $('iconAllow').hidden = !view.locked.has(item.id);
+    $('iconReset').hidden = !view.icons[item.id];
+    $('iconPicker').hidden = !picking;
+    $('urlForm').hidden = picking;
     // 入力の途中で描き直しが来ても、書きかけの文字は残す。
     const input = $('urlInput');
     if (input.dataset.saved !== `${item.id} ${item.url}`) {
@@ -140,7 +154,7 @@ function renderSheet() {
     $('urlSave').disabled = input.value.trim() === item.url;
     // 登録URLから離れているときは、今のURLを入力の候補として出す。
     const url = isAway(item) ? tabUrl(view.tabs.get(item.id)) : '';
-    $('useCurrent').hidden = !canRegister(url) || input.value === url;
+    $('useCurrent').hidden = picking || !canRegister(url) || input.value === url;
     if (url) {
       attr($('useCurrent').querySelector('img'), 'src', favicon(url));
       set($('useCurrent').querySelector('span'), 'textContent', shortUrl(url));
@@ -175,9 +189,9 @@ function fail() {
   show(el, 2600);
 }
 // 直前の操作を取り消すボタン。何が戻るかは、そのページのアイコンで示す。
-function offerUndo(item, label, undo) {
+function offerUndo(item, icon, label, undo) {
   const el = $('undoTemplate').content.firstElementChild.cloneNode(true);
-  el.querySelector('img').src = favicon(item.url);
+  el.querySelector('img').src = icon?.data ?? favicon(item.url);
   el.setAttribute('aria-label', label);
   el.addEventListener('click', () => { $('toastArea').replaceChildren(); undo(); });
   show(el, 6000);
@@ -194,9 +208,15 @@ async function reset(itemId) {
 }
 async function setHome(itemId, url) {
   const before = view.items.find((i) => i.id === itemId);
+  const icon = view.icons[itemId];
+  // 許可はクリックの直後にしか求められないため、保存を待たずに求める。
+  if (icon) allowIcon({ url });
   closeSheet();
   if (!(await send({ type: 'setHome', itemId, url })) || before?.url === url) return;
-  offerUndo(before, '登録URLの変更を取り消す', () => send({ type: 'setHome', itemId, url: before.url, title: before.title }));
+  offerUndo(before, icon, '登録URLの変更を取り消す', () => {
+    if (icon) allowIcon(before);
+    send({ type: 'setHome', itemId, url: before.url, title: before.title });
+  });
 }
 async function remove(itemId) {
   if (busy) return;
@@ -204,6 +224,7 @@ async function remove(itemId) {
   const item = view.items[position];
   if (!item) return;
   const tab = view.tabs.get(itemId);
+  const icon = view.icons[itemId];
   closeSheet();
   // 応答を待たずにピンを抜く。待つと、手を離したピンが一度カードへ戻ってしまう。
   if (view.nowItem?.id === itemId) {
@@ -215,7 +236,32 @@ async function remove(itemId) {
   await render();
   if (!ok) return;
   const { id: windowId } = await chrome.windows.getCurrent();
-  offerUndo(item, '登録を元に戻す', () => send({ type: 'restore', item, position, tabId: tab?.id, windowId }));
+  offerUndo(item, icon, '登録を元に戻す', () => {
+    if (icon) allowIcon(item); // 一度許可したサイトなので、通常は確認の画面なしで許可が戻る
+    send({ type: 'restore', item, icon, position, tabId: tab?.id, windowId });
+  });
+}
+
+// ---- アイコン ----
+let picking = false;
+// アイコンを変えるサイトへの許可を求める。許可が得られると、background.js がタブに反映する。
+const allowIcon = (item) => {
+  const origins = iconSites(item);
+  if (origins.length) chrome.permissions.request({ origins }).catch((e) => console.warn('[Everpin]', e)).then(refresh);
+};
+function pickIcon(icon) {
+  const item = view.items.find((i) => i.id === sheet);
+  if (!item) return;
+  // 許可の画面が出るとパネルが閉じることがあるため、先に保存を頼む。
+  send({ type: 'setIcon', itemId: item.id, icon });
+  allowIcon(item);
+  setPicking(false);
+  $('iconButton').classList.add('changed');
+}
+function setPicking(on) {
+  picking = on;
+  renderSheet();
+  if (on) fillEmoji($('emoji'), pickIcon);
 }
 
 // 刺す: 持ち上げて運ぶ → 降ろす → 刺さった瞬間にカードが沈み、一覧に加わる
@@ -285,6 +331,7 @@ let returnFocus = null;
 function openSheet(which) {
   returnFocus = document.activeElement;
   sheet = which;
+  picking = false;
   delete $('urlInput').dataset.saved;
   $('toastArea').replaceChildren();
   renderSheet();
@@ -323,15 +370,34 @@ $('useCurrent').addEventListener('click', () => {
   renderSheet();
   $('urlInput').focus({ preventScroll: true });
 });
+$('iconButton').addEventListener('click', () => setPicking(!picking));
+$('iconButton').addEventListener('animationend', () => $('iconButton').classList.remove('changed'));
+$('iconAllow').addEventListener('click', () => allowIcon(view.items.find((i) => i.id === sheet)));
+$('iconReset').addEventListener('click', () => {
+  send({ type: 'setIcon', itemId: sheet });
+  setPicking(false);
+});
+$('iconImage').addEventListener('click', () => {
+  const item = view.items.find((i) => i.id === sheet);
+  // 画像を選んだ後では許可を求められないため、先に求める。許可の画面でパネルが閉じても、続きはbackground.jsが引き継ぐ。
+  chrome.storage.session.set({ wantImage: { itemId: item.id, windowId: view.now.windowId, at: Date.now() } });
+  chrome.permissions.request({ origins: iconSites(item) }).then(
+    async (ok) => { if (ok && (await send({ type: 'chooseImage' }))) window.close(); },
+    fail
+  );
+});
 $('doRemove').addEventListener('click', () => remove(sheet));
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !sheet) return;
   e.preventDefault();
-  closeSheet();
+  if (picking) setPicking(false);
+  else closeSheet();
 });
 
 // ---- 起動 ----
 chrome.storage.onChanged.addListener(refresh);
+chrome.permissions.onAdded.addListener(refresh);
+chrome.permissions.onRemoved.addListener(refresh);
 chrome.tabs.onUpdated.addListener(refresh);
 chrome.tabs.onActivated.addListener(refresh);
 // 開いた瞬間は、登録済みのピンが動いて見えないようにする。

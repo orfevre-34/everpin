@@ -113,6 +113,20 @@ button:active > .face { transform: scale(.96); }
 .panel:focus { outline: none; }
 .heading { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px 12px; }
 .heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#iconButton { position: relative; flex: none; width: 44px; height: 44px; margin-left: -8px; border-radius: 16px; }
+#iconButton:disabled { opacity: 1; }
+#iconButton .face { display: grid; place-items: center; height: 100%; border-radius: 16px; background: var(--bg); }
+#iconButton[aria-expanded="true"] .face { box-shadow: inset 0 0 0 2px var(--accent); }
+#iconButton img { width: 26px; height: 26px; }
+#iconButton i { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+#iconButton:disabled i { display: none; }
+#iconButton i .icon { width: 12px; height: 12px; stroke-width: 2.5; }
+#iconButton.changed img { animation: pop .24s var(--enter); }
+#iconAllow { flex: none; width: 36px; height: 36px; background: var(--soft); color: var(--accent); }
+#emoji { height: 286px; overflow: hidden auto; margin: 0 -8px 0 4px; display: grid; grid-template-columns: repeat(7, 44px); grid-auto-rows: 44px; scrollbar-width: thin; scrollbar-color: var(--needle) transparent; }
+#emoji button { display: grid; place-items: center; border-radius: 14px; font-size: 24px; line-height: 1; }
+#iconImage, #iconReset { background: var(--bg); box-shadow: inset 0 0 0 3px var(--surface); }
+#emoji button:hover { background: var(--soft); }
 #doRemove { flex: none; width: 40px; height: 40px; }
 #doRemove:hover { color: var(--error); }
 #urlForm { display: flex; gap: 8px; margin: 0 4px; }
@@ -142,6 +156,6 @@ button.toast:hover { background: light-dark(#235443, #ffffff); }
 @keyframes fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
-  .tile.fresh, .panel, .toast { animation: fade .12s; }
+  .tile.fresh, .panel, .toast, #iconButton.changed img { animation: fade .12s; }
   #stage.struck #card, #stage.struck #wave, #urlForm.wrong { animation: none; }
 }
