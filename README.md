@@ -7,7 +7,7 @@
 <p align="center">固定タブに「登録URL」を持たせるChrome拡張機能です。<br>固定タブを閉じても消えず、いつでも登録したページに戻せます。</p>
 
 <p align="center">
-  <img src="docs/return.svg" width="640" alt="固定タブを中クリックすると、同じ位置で登録URLに戻る様子を表した図">
+  <img src="docs/middle-click-return.gif" width="800" alt="Chromeの固定タブを中クリックすると、同じ位置で登録URLに戻る">
 </p>
 
 <p align="center">
