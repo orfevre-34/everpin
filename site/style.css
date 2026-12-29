@@ -68,6 +68,7 @@ svg { display: block; }
 main { max-width: 1160px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .scene { display: flex; flex-direction: column; gap: 32px; min-height: 480px; padding: 40px; border-radius: 48px; background: var(--c); user-select: none; }
 .scene h2 { font-size: clamp(25px, 3vw, 34px); }
+.scene p { margin: 6px 0 0; }
 .scene .stage { flex: 1; display: grid; align-content: center; gap: 20px; }
 .wide { grid-column: 1 / -1; }
 
@@ -154,8 +155,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 24px; display: grid; grid-tem
 .end h2 { font-size: clamp(27px, 5vw, 44px); }
 .end .calls { margin-top: 32px; }
 .end .line { border: 2px solid rgb(255 255 255 / .6); background: none; color: #fff; }
-.note { max-width: 34em; margin: 64px auto 0; font-size: 14px; }
-.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; margin-top: 28px; font-size: 14px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; margin-top: 64px; font-size: 14px; }
 .foot a { padding: 10px 0; }
 
 /* ---- プライバシーポリシー ---- */
