@@ -9,7 +9,8 @@ const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/,
 // ---- 状態 ----
 let view = { items: [], icons: {}, locked: new Set(), tabs: new Map(), now: null, nowItem: null, twin: null };
 let sheet = null; // null | 登録項目のid
-let busy = false; // ピンの動きの途中は、描き直しを終わりまで待つ
+let held = null; // つかんでいるタイル: { id, el, order, start, grabX, grabY, clientX, clientY }（reorder.js）
+let busy = false; // ピンやタイルの動きの途中は、描き直しを終わりまで待つ
 
 async function load() {
   const [{ items = [], icons = {} }, { bind = {} }, pinned, [now]] = await Promise.all([
@@ -66,6 +67,23 @@ const attr = (node, key, value) => { if (node.getAttribute(key) !== value) node.
 const box = (el) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 const ease = 'cubic-bezier(.2, 0, 0, 1)';
 
+// 今見えている位置。滑っている途中なら、その分も含む。
+const seen = () => new Map([...tiles].map(([id, el]) => {
+  const { x, y } = box(el);
+  const { m41, m42 } = new DOMMatrix(getComputedStyle(el).transform);
+  return [id, { x: x + m41, y: y + m42 }];
+}));
+function slide(before) {
+  for (const [id, el] of tiles) {
+    const from = before.get(id);
+    if (!from || calm.matches || el === held?.el) continue;
+    const to = box(el);
+    if (Math.abs(from.x - to.x) < 0.5 && Math.abs(from.y - to.y) < 0.5) continue;
+    el.sliding?.cancel();
+    el.sliding = el.animate({ transform: [`translate(${from.x - to.x}px, ${from.y - to.y}px)`, 'none'] }, { duration: 220, easing: ease });
+  }
+}
+
 // 外したタイルはその場で小さく消し、並びからは先に抜く。
 function leave(el) {
   const { x, y, w, h } = box(el);
@@ -78,7 +96,7 @@ function leave(el) {
 
 function renderTiles() {
   const { items } = view;
-  const before = new Map([...tiles].map(([id, el]) => [id, box(el)]));
+  const before = seen();
   for (const [id, el] of tiles) if (!items.some((i) => i.id === id)) { leave(el); tiles.delete(id); }
   items.forEach((item, n) => {
     if (!tiles.has(item.id)) tiles.set(item.id, makeTile(item.id));
@@ -97,14 +115,7 @@ function renderTiles() {
   $('empty').hidden = items.length > 0;
 
   // 位置が変わったタイルは、元の場所から滑らせる。
-  if (calm.matches) return;
-  for (const [id, el] of tiles) {
-    const from = before.get(id);
-    if (!from) continue;
-    const to = box(el);
-    if (from.x === to.x && from.y === to.y) continue;
-    el.animate({ transform: [`translate(${from.x - to.x}px, ${from.y - to.y}px)`, 'none'] }, { duration: 220, easing: ease });
-  }
+  slide(before);
 }
 
 function setPhase(phase) {
@@ -388,6 +399,10 @@ $('iconImage').addEventListener('click', () => {
 });
 $('doRemove').addEventListener('click', () => remove(sheet));
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && held) {
+    e.preventDefault();
+    return release(false);
+  }
   if (e.key !== 'Escape' || !sheet) return;
   e.preventDefault();
   if (picking) setPicking(false);

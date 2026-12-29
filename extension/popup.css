@@ -90,6 +90,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 .tile[data-tone="4"] { --tone: light-dark(#ffdfd0, #643a28); }
 .tile[data-tone="5"] { --tone: light-dark(#ffdce4, #653244); }
 .tile.away { grid-column: span 2; }
+/* つかんだタイル。離した後も、元の場所へ収まるまでは手前に出す。 */
+.tile.held { z-index: 3; cursor: grabbing; }
+.tile.settling { z-index: 2; }
+.tile.held .open .face { transform: scale(1.05); box-shadow: 0 10px 22px var(--shadow); }
+.open .face { transition: transform .15s var(--move), box-shadow .15s; }
+#tiles.sorting, #tiles.sorting * { cursor: grabbing; }
+#tiles.sorting .tile:not(.held) .face { transform: none; }
 .tile.leaving { position: absolute; pointer-events: none; }
 .tile.fresh { animation: pop .24s var(--enter); }
 /* 押したときに縮むのは中の .face だけ。ボタン自体を縮めると、端を押したクリックが外れてしまう。 */

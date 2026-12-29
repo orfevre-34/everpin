@@ -38,11 +38,13 @@ setTimeout(() => {
   console.error('時間切れ');
   spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
   process.exit(1);
-}, 90000).unref();
+}, 100000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
-    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check'], { stdio: 'ignore' });
+    '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check',
+    // このPCで登録済みのほかの拡張機能が自動で入り、案内のタブを前面に開くと結果が変わるため、外部への通信を止める。
+    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'], { stdio: 'ignore' });
   let info;
   for (let i = 0; i < 60 && !info; i++) {
     await sleep(250);
@@ -64,8 +66,20 @@ async function launch() {
     ws.send(JSON.stringify({ id: n, method, params, sessionId }));
     setTimeout(() => j(Error(`timeout ${method}`)), limit).unref();
   });
-  await sleep(1500); // タブの復元が終わる前に読み込むと、復元と重なって結果が安定しない
-  extId = (await send('Extensions.loadUnpacked', { path: EXT })).id;
+  await sleep(1500);
+  if (!extId) {
+    extId = (await send('Extensions.loadUnpacked', { path: EXT })).id;
+    // 開発者モードがオフだと、読み込み直しや再起動のときに拡張機能が無効にされる。一時プロファイルでだけオンにする。
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', background: true });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    await send('Page.navigate', { url: 'chrome://extensions/' }, sessionId);
+    for (let i = 0, on = false; i < 20 && !on; i++) {
+      await sleep(250);
+      const r = await send('Runtime.evaluate', { expression: 'chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }).then(() => true)', awaitPromise: true, returnByValue: true }, sessionId);
+      on = r.result.value === true;
+    }
+    await send('Target.closeTarget', { targetId });
+  }
   await ready();
 }
 async function ready() {
@@ -244,11 +258,39 @@ try {
   await launch();
   for (let i = 0; i < 20 && (await pins()) !== 'a,b'; i++) await sleep(500); // 照合は、起動からしばらく後に行われる
   eq('再起動後も固定タブと登録が残る', [await pins(), await items()], ['a,b', 'a,b']);
-  // この環境では起動のたびに拡張機能を読み込み直し、onStartupは届かない。起動時の照合は直接呼んで確かめる。
+  // 全ウィンドウを閉じて開き直したときと同じ照合
   await nav((await ev(() => chrome.tabs.query({ pinned: true })))[0].id, 'a/deep');
   await ev(() => enqueue(() => reconcile({ startup: true, reset: true })));
   await sleep(800);
   eq('起動時の照合で登録URLに戻す', [await pins(), await items()], ['a,b', 'a,b']);
+  // 並べ替え
+  await ev(async () => { const ids = (await getItems()).map((i) => i.id); await enqueue(() => actions.reorder({ ids: ids.reverse() })); });
+  await sleep(500);
+  eq('並べ替えると固定タブも同じ順に並ぶ', [await pins(), await items()], ['b,a', 'b,a']);
+  await ev(async () => {
+    const [t] = await chrome.tabs.query({ pinned: true });
+    await chrome.tabs.update(t.id, { active: true });
+    await new Promise((r) => setTimeout(r, 400));
+    const [other] = await chrome.tabs.query({ pinned: false });
+    await chrome.tabs.update(other.id, { active: true });
+    await chrome.tabs.discard(t.id);
+  });
+  await sleep(2000);
+  eq('並べ替えた後の中クリックでも並び順が変わらない', [await pins(), await items()], ['b,a', 'b,a']);
+  {
+    const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
+    await sleep(1000);
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const r = await send('Runtime.evaluate', { returnByValue: true, expression: "[...document.querySelectorAll('#tiles .open')].map((e) => { const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })" }, sessionId);
+    const [[x1, y1], [x2, y2]] = r.result.value;
+    const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }, sessionId);
+    await mouse('mousePressed', x1, y1);
+    for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', x1 + ((x2 - x1) * i) / 8, y1 + ((y2 - y1) * i) / 8); await sleep(20); }
+    await mouse('mouseReleased', x2, y2);
+    await sleep(800);
+    await send('Target.closeTarget', { targetId });
+  }
+  eq('パネルのタイルをドラッグして並べ替えられる', [await pins(), await items()], ['a,b', 'a,b']);
   // アイコンの差し替え
   const shownIcon = () => ev(async () => {
     const t = (await chrome.tabs.query({ pinned: true }))[1];

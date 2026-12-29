@@ -62,11 +62,12 @@
   </section>
 </div>
 
+<div id="live" class="unseen" role="status"></div>
 <div id="toastArea" role="status"></div>
 
 <template id="tileTemplate">
   <div class="tile">
-    <button class="open"><span class="face"><img alt=""><b></b></span></button>
+    <button class="open" aria-keyshortcuts="Control+ArrowLeft Control+ArrowRight"><span class="face"><img alt="" draggable="false"><b></b></span></button>
     <button class="menu round" title="操作"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
     <button class="back" title="戻す"><span class="face"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7l8 7M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5"/></svg></span></button>
   </div>
@@ -77,5 +78,6 @@
 <script src="shared.js"></script>
 <script src="picker.js"></script>
 <script src="popup.js"></script>
+<script src="reorder.js"></script>
 </body>
 </html>

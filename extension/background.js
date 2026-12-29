@@ -88,17 +88,38 @@ async function patchItem(itemId, patch) {
   await setItems((await getItems()).map((i) => (i.id === itemId ? { ...i, ...patch } : i)));
 }
 
-// タブの並びを登録リストに反映する。タブのない項目は元の位置に残す。
+// listのうちorderedに含まれるものだけを、その順に並べ直す。含まれないものは元の位置に残す。
+function rearrange(list, ordered) {
+  const present = new Set(ordered);
+  const rest = [...ordered];
+  return list.map((x) => (present.has(x) ? rest.shift() : x));
+}
+const byWindow = async () => Map.groupBy((await pinnedTabs()).sort((a, b) => a.index - b.index), (t) => t.windowId);
+
+// タブの並びを登録リストに反映する。ウィンドウごとに見て、別のウィンドウの項目の位置は変えない。
 async function syncOrder() {
   const bind = await getBind();
   const items = await getItems();
-  const ordered = (await pinnedTabs())
-    .sort((a, b) => a.windowId - b.windowId || a.index - b.index)
-    .map((t) => items.find((i) => i.id === bind[t.id]))
-    .filter(Boolean);
-  const present = new Set(ordered);
-  const next = items.map((i) => (present.has(i) ? ordered.shift() : i));
+  let next = items;
+  for (const tabs of (await byWindow()).values()) {
+    next = rearrange(next, tabs.map((t) => items.find((i) => i.id === bind[t.id])).filter(Boolean));
+  }
   if (next.some((i, n) => i !== items[n])) await setItems(next);
+}
+
+// 登録リストの並びをタブに反映する。
+async function moveTabs() {
+  const bind = await getBind();
+  const items = await getItems();
+  for (const tabs of (await byWindow()).values()) {
+    const now = tabs.map((t) => t.id);
+    const goal = rearrange(now, items.map((i) => now.find((id) => bind[id] === i.id)).filter(Boolean));
+    for (const [index, id] of goal.entries()) {
+      if (now[index] === id) continue;
+      await retry(() => chrome.tabs.move(id, { index }));
+      now.splice(index, 0, ...now.splice(now.indexOf(id), 1));
+    }
+  }
 }
 
 // ---- タブの作り直し ----
@@ -452,6 +473,11 @@ const actions = {
     else if (site(next) !== site(item.url)) title = site(next) || next;
     await patchItem(itemId, { url: next, title, landed: undefined });
     await releaseSites();
+  },
+  async reorder({ ids }) {
+    const items = await getItems();
+    await setItems(rearrange(items, ids.map((id) => items.find((i) => i.id === id)).filter(Boolean)));
+    await moveTabs();
   },
   // iconを省くと、サイト本来のアイコンに戻す。
   async setIcon({ itemId, icon }) {
