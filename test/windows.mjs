@@ -38,7 +38,7 @@ setTimeout(() => {
   console.error('時間切れ');
   spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
   process.exit(1);
-}, 100000).unref();
+}, 115000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
@@ -165,9 +165,33 @@ try {
   fs.cpSync(SOURCE, EXT, { recursive: true });
   await ev(() => { setTimeout(() => chrome.runtime.reload(), 100); });
   await ready();
-  eq('更新しても登録と固定タブが残り、以前の設定は消える',
-    [await ev(() => getItems()), await pins(), await ev(() => chrome.storage.local.get('settings')), await ev(() => chrome.runtime.getManifest().version)],
-    [saved, 'a,b', {}, JSON.parse(fs.readFileSync(`${SOURCE}/manifest.json`, 'utf8')).version]);
+  eq('更新しても登録と固定タブが残る',
+    [await ev(() => getItems()), await pins(), await ev(() => chrome.runtime.getManifest().version)],
+    [saved, 'a,b', JSON.parse(fs.readFileSync(`${SOURCE}/manifest.json`, 'utf8')).version]);
+  // 同期。一時プロファイルはアカウントに接続していないため、同期データを直接書き換えて、ほかの端末からの変更を再現する。
+  await sleep(2500);
+  const cloud = () => ev(async () => { const s = await chrome.storage.sync.get(null); return s.o?.map((id) => s[`i:${id}`]?.url).join(); });
+  const inCloud = async () => (await cloud())?.replaceAll(base, '');
+  eq('更新前からの登録が同期データに入り、手元は変わらない', [await inCloud(), await ev(() => getItems()), await pins()], ['a,b', saved, 'a,b']);
+  await ev(() => chrome.storage.sync.clear());
+  await sleep(2500);
+  eq('同期データが丸ごと消えても、手元の登録は残り、送り直す', [await inCloud(), await items(), await pins()], ['a,b', 'a,b', 'a,b']);
+  await ev(async (url) => {
+    const { o } = await chrome.storage.sync.get('o');
+    await chrome.storage.sync.set({ 'i:other': { url, title: 'C', tone: 2 }, o: [...o, 'other'] });
+  }, `${base}c`);
+  await sleep(2500);
+  eq('ほかの端末から届いた項目は、登録だけしてタブは開かない', [await items(), await pins()], ['a,b,c', 'a,b']);
+  await ev(async () => { const [, t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.remove(t.id); });
+  await sleep(1500);
+  eq('届いた項目が未表示でも、閉じたタブは登録URLで戻る', [await items(), await pins()], ['a,b,c', 'a,b']);
+  await ev(async () => {
+    const { o } = await chrome.storage.sync.get('o');
+    await chrome.storage.sync.remove('i:other');
+    await chrome.storage.sync.set({ o: o.filter((id) => id !== 'other') });
+  });
+  await sleep(2500);
+  eq('ほかの端末で外した項目は、手元からも外れる', [await items(), await pins(), await inCloud()], ['a,b', 'a,b', 'a,b']);
   await nav(a, 'a/deep');
   await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
   await sleep(800);
@@ -249,6 +273,13 @@ try {
   const asleep = await ev(async () => (await chrome.tabs.query({ pinned: true }))[1].discarded);
   eq('転送先で休止した裏のタブはそのままにする', [asleep, await items()], [true, 'a,r']);
   await edit(s.item, 'b');
+  // 同期で届いた項目は、次の起動時に開く
+  await ev(async (url) => {
+    const { o } = await chrome.storage.sync.get('o');
+    await chrome.storage.sync.set({ 'i:later': { url, title: 'C', tone: 2 }, o: [...o, 'later'] });
+  }, `${base}c`);
+  await sleep(2500);
+  eq('届いた項目は、起動するまで開かない', [await items(), (await pins()).split(',').length], ['a,b,c', 2]);
   await nav(a, 'a/deep');
   await sleep(2500);
   await quit();
@@ -256,8 +287,10 @@ try {
   const manifest = JSON.parse(fs.readFileSync(`${EXT}/manifest.json`, 'utf8'));
   fs.writeFileSync(`${EXT}/manifest.json`, JSON.stringify({ ...manifest, host_permissions: ['http://127.0.0.1/*'] }));
   await launch();
-  for (let i = 0; i < 20 && (await pins()) !== 'a,b'; i++) await sleep(500); // 照合は、起動からしばらく後に行われる
-  eq('再起動後も固定タブと登録が残る', [await pins(), await items()], ['a,b', 'a,b']);
+  for (let i = 0; i < 20 && (await pins()) !== 'a,b,c'; i++) await sleep(500); // 照合は、起動からしばらく後に行われる
+  eq('再起動後も固定タブと登録が残り、届いた項目も開く', [await pins(), await items()], ['a,b,c', 'a,b,c']);
+  await ev(async () => { const [, , t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.update(t.id, { pinned: false }); });
+  await sleep(700);
   // 全ウィンドウを閉じて開き直したときと同じ照合
   await nav((await ev(() => chrome.tabs.query({ pinned: true })))[0].id, 'a/deep');
   await ev(() => enqueue(() => reconcile({ startup: true, reset: true })));
@@ -303,7 +336,7 @@ try {
   await ev((id) => chrome.storage.session.set({ testItem: id }), bId);
   await inPage(async () => {
     const { testItem } = await chrome.storage.session.get('testItem');
-    await chrome.runtime.sendMessage({ type: 'setIcon', itemId: testItem, icon: emojiIcon('📅') });
+    await chrome.runtime.sendMessage({ type: 'setIcon', itemId: testItem, icon: await emojiIcon('📅') });
   });
   await sleep(500);
   eq('絵文字のアイコンに変わる', await shownIcon(), '変更後');

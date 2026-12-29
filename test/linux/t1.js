@@ -7,15 +7,15 @@ let id=(await h.tabs())[0].id;await h.nav(id,'a/deep');h.x('mousemove 64 20 clic
 h.eq('middle-click inactive -> home, order kept',await h.show(),`*a *b! ${N}`);
 id=(await h.tabs())[0].id;await h.nav(id,'a/deep');h.x('key ctrl+shift+t');await sleep(1500);
 h.eq('ctrl+shift+t restores closed page as normal tab',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a/deep,b');console.log('   ',await h.show(),'|',await h.items());
-h.x('mousemove 110 20 click 1');await sleep(400);h.x('key ctrl+w');await sleep(1500);
+h.x('mousemove 110 20 click 1');await sleep(400);await h.nav((await h.tabs())[1].id,'b/deep');h.x('key ctrl+w');await sleep(300);h.x('key ctrl+w');await sleep(1500);
 h.eq('ctrl+w keeps',(await h.tabs()).filter(t=>t.p).map(t=>t.u+(t.a?'!':'')).join(),'a/deep,b!');
 h.x('key alt+shift+h');id=(await h.tabs())[0].id;await h.ev(id=>chrome.tabs.update(id,{active:true}),id);await sleep(500);h.x('key alt+shift+h');await sleep(1200);
 h.eq('shortcut resets',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a,b');
 await h.ev(id=>chrome.tabs.duplicate(id),id);await sleep(1500);
 h.eq('duplicate becomes normal',(await h.tabs()).filter(t=>t.p).map(t=>t.u).join(),'a,b');h.eq('items unchanged',await h.items(),'a b');
-await h.ev(()=>actions.settings({patch:{activateOnClose:false}}));
+await h.ev(()=>local.set({settings:{resetOnStartup:true,activateOnClose:false}}));
 await h.ev(id=>chrome.tabs.update(id,{active:true}),id);await sleep(400);h.x('mousemove 64 20 click 2');await sleep(1500);
-let t=await h.tabs();h.eq('option off: not active',[t[0].u,t[0].a],['a',false]);
+let t=await h.tabs();h.eq('old option off is ignored: stays active',[t[0].u,t[0].a],['a',true]);
 const n=await h.ev(async()=>{const t=await chrome.tabs.create({pinned:true});return t.id});await sleep(1200);h.eq('blank pin not registered',await h.items(),'a b');
 await h.nav(n,'c');await sleep(500);h.eq('registered at first page',await h.items(),'a b c');
 await h.ev(id=>chrome.tabs.move(id,{index:0}),n);await sleep(500);h.eq('order follows',await h.items(),'c a b');

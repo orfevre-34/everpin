@@ -21,8 +21,8 @@ async function load() {
   ]);
   const tabs = new Map(pinned.filter((t) => bind[t.id]).map((t) => [bind[t.id], t]));
   const nowItem = items.find((i) => i.id === bind[now?.id]) ?? null;
-  // 今のタブとは別の固定タブで、同じページが登録済みなら、その項目。
-  const twin = now && !nowItem ? findRegistered(items, tabUrl(now)) ?? null : null;
+  // 今のタブとは別の固定タブで、同じページが登録済みなら、その項目。タブがまだない項目は、ピンを刺すとそのタブになる。
+  const twin = (now && !nowItem && findRegistered(items.filter((i) => tabs.has(i.id)), tabUrl(now))) || null;
   // アイコンを変えてあるのに、サイトへの許可がなくタブに反映できていない項目。
   const locked = new Set();
   await Promise.all(items.map(async ({ id }, n) => {
@@ -55,6 +55,7 @@ function makeTile(id) {
   const el = $('tileTemplate').content.firstElementChild.cloneNode(true);
   el.querySelector('.open').addEventListener('click', () => openTab(id));
   el.querySelector('.menu').addEventListener('click', () => openSheet(id));
+  el.querySelector('.allow').addEventListener('click', () => allowIcon(view.items.find((i) => i.id === id)));
   el.querySelector('.back').addEventListener('click', () => reset(id));
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); openSheet(id); });
   if (!firstRender) el.classList.add('fresh');
@@ -104,12 +105,15 @@ function renderTiles() {
     if ($('tiles').children[n] !== el) $('tiles').insertBefore(el, $('tiles').children[n] ?? null);
     attr(el, 'data-tone', String(item.tone ?? n % TONES));
     el.classList.toggle('away', isAway(item));
+    el.classList.toggle('waiting', !view.tabs.has(item.id));
+    el.classList.toggle('locked', view.locked.has(item.id));
     el.classList.toggle('twin', item.id === view.twin?.id);
     set(el.querySelector('b'), 'textContent', item.title);
     attr(el.querySelector('img'), 'src', iconOf(item));
     attr(el.querySelector('.open'), 'title', item.url);
     attr(el.querySelector('.open'), 'aria-label', `${item.title}のタブを表示`);
     attr(el.querySelector('.menu'), 'aria-label', `${item.title}の操作`);
+    attr(el.querySelector('.allow'), 'aria-label', `${item.title}のアイコンを変えることを許可する`);
     attr(el.querySelector('.back'), 'aria-label', `${item.title}を登録URLに戻す`);
   });
   $('empty').hidden = items.length > 0;

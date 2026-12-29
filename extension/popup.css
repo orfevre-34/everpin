@@ -82,7 +82,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 #tiles { position: relative; width: 328px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 88px; grid-auto-flow: dense; gap: 8px; }
 #empty { display: grid; grid-template-columns: repeat(3, 104px); gap: 8px; }
 #empty i { height: 88px; border: 2px dashed var(--edge); border-radius: 22px; opacity: .45; }
-.tile { position: relative; border-radius: 22px; }
+.tile { position: relative; border-radius: 22px; --tone-line: color-mix(in oklab, var(--tone), var(--edge) 45%); }
 .tile[data-tone="0"] { --tone: light-dark(#d6e9fd, #234567); }
 .tile[data-tone="1"] { --tone: light-dark(#cdf1e2, #1f5442); }
 .tile[data-tone="2"] { --tone: light-dark(#fdedb8, #57491b); }
@@ -112,6 +112,14 @@ button:active > .face { transform: scale(.96); }
 .back { position: absolute; right: 10px; bottom: 10px; border-radius: 17px; }
 .back .face { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .tile:not(.away) .back { display: none; }
+/* アイコンを変えてあるが、このブラウザではまだサイトへの許可がない。押すと許可を求める。 */
+.allow { position: absolute; left: 32px; top: 24px; width: 24px; height: 24px; background: var(--accent); color: var(--on-accent); }
+.allow:hover { background: var(--accent); }
+.allow .icon { width: 14px; height: 14px; stroke-width: 2.5; }
+.tile:not(.locked) .allow { display: none; }
+/* ほかの端末から届き、まだタブがない。地の色を抜き、破線の枠で示す。 */
+.tile.waiting .open .face { background: none; border: 2px dashed var(--tone-line); padding: 10px; }
+.tile.waiting .open img { opacity: .6; }
 
 /* ---- 下から出る操作 ---- */
 #sheet { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; }

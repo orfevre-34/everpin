@@ -6,11 +6,13 @@
 //                   active:   { [windowId]: tabId }
 //                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
 //                   ready:    初期化が済んだか
+//                   waiting:  [itemId]   ほかの端末から届き、まだタブを開いていない項目
+//   icons.js と sync.js にも、それぞれの保存データの説明がある。
 //
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
 // 処理時点のブラウザに問い合わせるため、遅れて届いたイベントを処理しても結果は変わらない。
 
-importScripts('shared.js', 'icons.js');
+importScripts('shared.js', 'draw.js', 'icons.js', 'sync.js');
 
 const { local, session } = chrome.storage;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,8 +73,20 @@ async function register(tab) {
 
 // 固定されたタブを登録する。同じページが登録済みなら二重に登録せず、固定を外して通常のタブに戻す。
 async function adopt(tab) {
-  if (findRegistered(await getItems(), tabUrl(tab))) await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
-  else await register(tab);
+  const item = findRegistered(await getItems(), tabUrl(tab));
+  if (!item) await register(tab);
+  else if (!(await claim(item, tab))) await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
+}
+
+// 登録済みでもタブがまだない項目（ほかの端末から届いたもの）なら、固定したタブをその項目のものにする。
+async function claim(item, tab) {
+  const bind = await getBind();
+  if (Object.values(bind).includes(item.id)) return false;
+  await setBind({ ...bind, [tab.id]: item.id });
+  await patchItem(item.id, { lastUrl: tabUrl(tab) });
+  await moveTabs();
+  await paintTab(tab.id);
+  return true;
 }
 
 async function unregister(itemId) {
@@ -231,7 +245,10 @@ async function reconcile({ startup = false, reset = false } = {}) {
   const windows = await normalWindows();
   if (!windows.length) return;
   const target = windows.find((w) => w.focused) ?? windows[0];
+  const later = startup ? [] : await getWaiting();
+  await setWaiting(later.filter((id) => missing().some((i) => i.id === id)));
   for (const item of missing()) {
+    if (later.includes(item.id)) continue;
     if (tooFrequent(item.id)) continue;
     await openItem(item, target.id, false).catch((e) => console.warn('[Everpin]', item.url, e));
   }
@@ -258,8 +275,7 @@ function init() {
   return (initPromise ??= enqueue(async () => {
     const firstRun = !(await session.get('ready')).ready;
     if (firstRun) {
-      await setItems(await getItems()); // 旧版の登録内容にも色を割り当てる
-      await local.remove('settings'); // 0.2.8までの設定
+      await setItems(await getItems()); // 色が未定の項目に色を割り当てる
       await settle();
       await reconcile({ startup: browserStarted, reset: browserStarted });
       const active = {};
@@ -427,9 +443,11 @@ const actions = {
     const tab = await getTab(tabId);
     if (!tab || tab.incognito || !canRegister(tabUrl(tab))) throw new Error('このページは登録できません');
     if ((await getBind())[tabId]) return;
-    if (findRegistered(await getItems(), tabUrl(tab))) throw new Error('このページは、すでに留めてあります');
+    const same = findRegistered(await getItems(), tabUrl(tab));
+    if (same && Object.values(await getBind()).includes(same.id)) throw new Error('このページは、すでに留めてあります');
     await retry(() => chrome.tabs.update(tabId, { pinned: true }));
-    await register(tab);
+    if (same) await claim(same, tab);
+    else await register(tab);
   },
   // 「登録を外す」の取り消し。登録内容と並び順を元に戻す。
   async restore({ item, icon, position, tabId, windowId }) {
@@ -447,7 +465,10 @@ const actions = {
   async open({ itemId, windowId }) {
     const { item, tab } = await find(itemId);
     if (!item) return;
-    if (!tab) return void (await openItem(item, windowId, true));
+    if (!tab) {
+      await setWaiting((await getWaiting()).filter((id) => id !== itemId));
+      return void (await openItem(item, windowId, true));
+    }
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(tab.windowId, { focused: true });
   },
@@ -504,4 +525,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   return true;
 });
 
-init();
+init().then(syncSoon);
