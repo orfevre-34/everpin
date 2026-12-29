@@ -275,8 +275,10 @@ try {
   const ids = () => ev(async () => (await getItems()).map((i) => i.id));
   const before = await ids();
   // ego liteで表示中の固定タブを閉じたときの動き: 隣のタブへ移り、直後に固定タブが休止中のタブに差し替わる。
-  // 離れてから時間がたった差し替えは、ブラウザーによる休止なので、開いていたページのまま残す。
-  for (const wasActive of [true, false]) {
+  // この動きを一度見たブラウザーでは、裏の固定タブの休止も登録URLに戻す。見ていなければ、開いていたページのまま残す。
+  const sleepy = () => ev(async () => (await chrome.storage.local.get('sleepy')).sleepy ?? null);
+  for (const [wasActive, known] of [[false, false], [true, false], [false, true]]) {
+    if (!known) await ev(() => chrome.storage.local.remove('sleepy').then(() => 0));
     let t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
     await nav(t.id, 'b/deep');
     await ev(async ([i, on]) => {
@@ -301,10 +303,19 @@ try {
     t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
     console.log('  ', JSON.stringify(kind));
     const left = await ev(async () => (await chrome.tabs.query({})).filter((x) => x.discarded || x.url.endsWith('/deep')).length);
-    if (wasActive) eq('egoでの中クリック(表示中のタブ)', [await pins(), await items(), t.active, left], ['a,b', 'a,b', true, 0]);
+    if (wasActive) eq('egoでの中クリック(表示中のタブ)', [await pins(), await items(), t.active, left, await sleepy()], ['a,b', 'a,b', true, 0, true]);
+    else if (known) eq('egoでの中クリック(裏のタブ)', [await pins(), await items(), t.active, left], ['a,b', 'a,b', false, 0]);
     else eq('離れて0.5秒後に休止したタブは、開いていたページのまま残る', [await pins(), await items(), t.active, t.discarded], ['a,b/deep', 'a,b', false, true]);
   }
   eq('重複するページを開いていても、中クリックで登録が外れない', await ids(), before);
+  await ev(async () => {
+    const [, t] = await chrome.tabs.query({ pinned: true });
+    await chrome.tabs.update(t.id, { active: true });
+    await new Promise((r) => setTimeout(r, 400));
+    await chrome.tabs.remove(t.id);
+  });
+  await sleep(1500);
+  eq('表示中の固定タブが実際に消えるブラウザーでは、休止の扱いを元に戻す', [await pins(), await items(), await sleepy()], ['a,b', 'a,b', null]);
   // 登録URLの編集と、別のURLへ転送される登録URL
   const second = async () => {
     const [, t] = await ev(() => chrome.tabs.query({ pinned: true }));

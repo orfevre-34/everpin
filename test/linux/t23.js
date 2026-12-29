@@ -5,7 +5,7 @@ const idOf=async p=>(await h.tabs()).find(t=>t.p&&t.u.startsWith(p))?.id;
 await h.pin('a');await h.pin('b');const other=await h.ev(async u=>(await chrome.tabs.create({url:u})).id,h.u('x'));
 await h.ev(async()=>{for(const t of await chrome.tabs.query({url:'chrome://newtab/'}))await chrome.tabs.remove(t.id)});await sleep(500);
 const act=id=>h.ev(id=>chrome.tabs.update(id,{active:true}),id);
-const setup=async()=>{await act(other);await sleep(200);await h.nav(await idOf('a'),'a/deep');await sleep(200)};
+const forget=()=>h.ev(()=>chrome.storage.local.remove('sleepy'));const setup=async()=>{await forget();await act(other);await sleep(200);await h.nav(await idOf('a'),'a/deep');await sleep(200)};
 const ego=(gap=0,busy=0)=>h.ev(async([id,o,gap,busy])=>{if(busy)enqueue(()=>new Promise(r=>setTimeout(r,busy)));await chrome.tabs.update(o,{active:true});if(gap)await new Promise(r=>setTimeout(r,gap));await chrome.tabs.discard(id)},[A,other,gap,busy]);
 const items='a b';
 await setup();await h.ev(id=>chrome.tabs.discard(id),await idOf('a'));await sleep(1500);h.eq('background discard keeps page',await S(),'*a/deep~ *b x!');

@@ -3,6 +3,7 @@
 // 保存データ
 //   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl, landed }]  並び順 = 固定タブの並び順
 //                   consent:  保存する内容に同意した時刻。これがない間は、登録も同期も始めない
+//                   sleepy:   表示中の固定タブを閉じると、消さずに休止させるブラウザ（ego lite）ならtrue。同期しない
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
 //                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻（通知が届いた時刻）
@@ -383,6 +384,8 @@ on(chrome.tabs.onRemoved, async (tabId, info) => {
   if (!itemId) return;
   delete bind[tabId];
   await setBind(bind);
+  // 表示中の固定タブが実際に消えたなら、休止させるブラウザではない。
+  if (wasActive && !info.isWindowClosing) await local.remove('sleepy');
 
   if (info.isWindowClosing) {
     // Chrome自体の終了なら、この待ち時間のうちに終わる。別のウィンドウが残っていればそちらに開き直す。
@@ -424,18 +427,23 @@ on(chrome.tabs.onReplaced, async (addedId, removedId, { at }) => {
   const windowId = Object.keys(active).find((key) => active[key] === removedId);
   if (windowId) await session.set({ active: { ...active, [windowId]: addedId } });
 
-  // ego liteは表示中の固定タブを閉じる操作でタブを消さず、隣のタブへ移った数ミリ秒後に、休止中のタブに差し替える。
-  // onRemovedは届かないため、離れた直後に差し替わったときだけ、閉じたものとして扱う。
-  // それ以外は、メモリ不足やほかの拡張機能による休止なので、開いていたページを保つ。
-  if (left?.tabId !== removedId || at - left.at > 200) return;
+  // ego liteは固定タブを閉じる操作でタブを消さず、休止中のタブに差し替える。onRemovedは届かない。
+  // 表示中のタブなら、隣のタブへ移った数ミリ秒後に差し替わるため、閉じたと分かる。
+  // 裏のタブでは、メモリ不足やほかの拡張機能による休止と見分けられない。表示中のタブで一度この動きを見たブラウザでだけ、
+  // 裏のタブの休止も閉じたものとして扱う。それ以外のブラウザでは、開いていたページを保つ。
+  const justLeft = left?.tabId === removedId && at - left.at <= 200;
+  if (!justLeft && !(await local.get('sleepy')).sleepy) return;
   await sleep(100);
   const tab = await getTab(addedId);
   const item = (await getItems()).find((i) => i.id === itemId);
-  if (!item || !tab?.pinned || !tab.discarded || tooFrequent(itemId)) return;
+  if (!item || !tab?.pinned || !tab.discarded) return;
+  if (justLeft) await local.set({ sleepy: true });
+  const wasActive = justLeft || !!windowId;
+  if ((!wasActive && isHome(item, tabUrl(tab))) || tooFrequent(itemId)) return;
 
   // 差し替わったタブを使い続けると、再生中の印（ピクチャー イン ピクチャーなど）がegoのタブ欄に残り、
   // サイトのアイコンが表示されない。新しいタブを開き、残ったタブは固定を外してから閉じる。
-  await openItem(item, tab.windowId, true);
+  await openItem(item, tab.windowId, wasActive);
   const { [addedId]: _, ...rest } = await getBind();
   await setBind(rest);
   await retry(() => chrome.tabs.update(addedId, { pinned: false }));

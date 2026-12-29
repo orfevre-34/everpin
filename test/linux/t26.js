@@ -9,7 +9,7 @@ const stop=async()=>{const s=await h.b.contexts()[0].newCDPSession(page);await s
 const deep=async active=>{const id=await pid();await P(async([id,u,a])=>{await chrome.tabs.update(id,{url:u,active:a});await new Promise(r=>setTimeout(r,900))},[id,h.u('a/deep'),active]);return id};
 let id=await deep(true);h.eq('worker stopped',await stop(),true);
 await P(async([id,x])=>{await chrome.tabs.update(x,{active:true});await chrome.tabs.discard(id)},[id,x]);await sleep(3000);h.eq('asleep, close in ego: home',await q(),'a!');
-id=await deep(true);await P(x=>chrome.tabs.update(x,{active:true}),x);await sleep(1500);h.eq('worker stopped',await stop(),true);
+await P(()=>chrome.storage.local.remove('sleepy'));id=await deep(true);await P(x=>chrome.tabs.update(x,{active:true}),x);await sleep(1500);h.eq('worker stopped',await stop(),true);
 await P(id=>chrome.tabs.discard(id),id);await sleep(3000);h.eq('asleep, background discard keeps page',await q(),'a/deep~');
 await P(async id=>chrome.tabs.update(id,{active:true}),await pid());await sleep(1200);h.eq('reopened',await q(),'a/deep!');
 await h.done()})().catch(e=>{console.error(e);process.exit(1)})
