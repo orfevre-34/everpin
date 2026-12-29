@@ -50,9 +50,23 @@ function makeTile(id) {
 const set = (node, key, value) => { if (node[key] !== value) node[key] = value; };
 const attr = (node, key, value) => { if (node.getAttribute(key) !== value) node.setAttribute(key, value); };
 
+const box = (el) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+const ease = 'cubic-bezier(.2, 0, 0, 1)';
+
+// 外したタイルはその場で小さく消し、並びからは先に抜く。
+function leave(el) {
+  const { x, y, w, h } = box(el);
+  Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  el.classList.add('leaving');
+  $('tiles').append(el);
+  el.animate({ opacity: 0, transform: calm.matches ? 'none' : 'scale(.85)' }, { duration: 160, easing: 'ease-in', fill: 'forwards' })
+    .finished.then(() => el.remove());
+}
+
 function renderTiles() {
   const { items } = view;
-  for (const [id, el] of tiles) if (!items.some((i) => i.id === id)) { el.remove(); tiles.delete(id); }
+  const before = new Map([...tiles].map(([id, el]) => [id, box(el)]));
+  for (const [id, el] of tiles) if (!items.some((i) => i.id === id)) { leave(el); tiles.delete(id); }
   items.forEach((item, n) => {
     if (!tiles.has(item.id)) tiles.set(item.id, makeTile(item.id));
     const el = tiles.get(item.id);
@@ -67,6 +81,16 @@ function renderTiles() {
     attr(el.querySelector('.back'), 'aria-label', `${item.title}を登録URLに戻す`);
   });
   $('empty').hidden = items.length > 0;
+
+  // 位置が変わったタイルは、元の場所から滑らせる。
+  if (calm.matches) return;
+  for (const [id, el] of tiles) {
+    const from = before.get(id);
+    if (!from) continue;
+    const to = box(el);
+    if (from.x === to.x && from.y === to.y) continue;
+    el.animate({ transform: [`translate(${from.x - to.x}px, ${from.y - to.y}px)`, 'none'] }, { duration: 220, easing: ease });
+  }
 }
 
 function setPhase(phase) {
@@ -162,12 +186,21 @@ async function setHome(itemId) {
   if (await send({ type: 'setHome', itemId })) say('登録URLを変更しました');
 }
 async function remove(itemId) {
+  if (busy) return;
   const position = view.items.findIndex((i) => i.id === itemId);
   const item = view.items[position];
   if (!item) return;
   const tab = view.tabs.get(itemId);
   closeSheet();
-  if (!(await send({ type: 'remove', itemId }))) return;
+  // 応答を待たずにピンを抜く。待つと、手を離したピンが一度カードへ戻ってしまう。
+  if (view.nowItem?.id === itemId) {
+    busy = true;
+    setPhase('out');
+  }
+  const ok = await send({ type: 'remove', itemId });
+  busy = false;
+  await render();
+  if (!ok) return;
   const { id: windowId } = await chrome.windows.getCurrent();
   say('登録を外しました', () => send({ type: 'restore', item, position, tabId: tab?.id, windowId }));
 }
@@ -228,8 +261,10 @@ pin.addEventListener('pointermove', (e) => {
 pin.addEventListener('pointerup', (e) => {
   if (!drag) return;
   const over = overCard(e);
-  endDrag();
+  drag = null;
+  // 行き先を決めてから手を離す。順序が逆だと、元の位置へ戻りかける動きが挟まる。
   if (moved && over !== !!view.nowItem) toggle();
+  endDrag();
 });
 pin.addEventListener('pointercancel', endDrag);
 // つまんで動かした後に届くclickは無視する。キーボード操作（detailが0）は常に受け付ける。

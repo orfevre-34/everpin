@@ -5,6 +5,7 @@
 //                   settings: { resetOnStartup, activateOnClose }
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
+//                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
 //                   ready:    初期化が済んだか
 //
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
@@ -291,7 +292,8 @@ on(chrome.tabs.onRemoved, async (tabId, info) => {
 
 on(chrome.tabs.onActivated, async ({ tabId, windowId }) => {
   const { active = {} } = await session.get('active');
-  await session.set({ active: { ...active, [windowId]: tabId } });
+  if (active[windowId] === tabId) return;
+  await session.set({ active: { ...active, [windowId]: tabId }, left: { tabId: active[windowId], at: Date.now() } });
 });
 
 on(chrome.tabs.onMoved, syncOrder);
@@ -303,9 +305,22 @@ on(chrome.tabs.onAttached, async (tabId) => {
 on(chrome.tabs.onReplaced, async (addedId, removedId) => {
   const bind = await getBind();
   if (!bind[removedId]) return;
-  bind[addedId] = bind[removedId];
+  const itemId = bind[removedId];
   delete bind[removedId];
+  bind[addedId] = itemId;
   await setBind(bind);
+
+  // ego liteは固定タブを閉じる操作でタブを消さず、隣のタブへ移ってから、休止中のタブに差し替える。
+  // onRemovedは届かないため、固定タブが休止中のタブに差し替わったら、閉じたものとして扱う。
+  const { active = {}, left } = await session.get(['active', 'left']);
+  await sleep(100);
+  const tab = await getTab(addedId);
+  const item = (await getItems()).find((i) => i.id === itemId);
+  if (!item || !tab?.pinned || !tab.discarded) return;
+  const wasActive = active[tab.windowId] === removedId || (left?.tabId === removedId && Date.now() - left.at < 1500);
+  await resetTab(addedId, item);
+  const { activateOnClose } = await getSettings();
+  if (wasActive && activateOnClose) await retry(() => chrome.tabs.update(addedId, { active: true }));
 });
 
 // 全ウィンドウを閉じてもChromeが常駐している場合、開き直しても onStartup は発生しない。

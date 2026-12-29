@@ -1,6 +1,6 @@
 // Windows用の動作確認。画面を出さない(headless)Chrome(なければEdge)を、毎回新しい一時プロファイルで起動する。
 // 普段使うブラウザーのプロファイルには触れない。実行: node test/windows.mjs
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -27,10 +27,14 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everpin-test-'));
 fs.mkdirSync(`${dir}/Default`);
 fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({
   session: { restore_on_startup: 1 },
-  extensions: { ui: { developer_mode: true } }, // オフだと読み込んだ拡張機能が無効になる
 }));
 
 let proc, ws, send, extId;
+setTimeout(() => {
+  console.error('時間切れ');
+  spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
+  process.exit(1);
+}, 60000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
@@ -57,14 +61,29 @@ async function launch() {
     setTimeout(() => j(Error(`timeout ${method}`)), 15000).unref();
   });
   extId = (await send('Extensions.loadUnpacked', { path: EXT })).id;
+  await sleep(3000); // 起動途中のワーカーに接続すると、応答しなくなることがある
   for (let i = 0; i < 60; i++) {
     if (await ev(async () => (await chrome.storage.session.get('ready')).ready).catch(() => false)) return;
     await sleep(250);
   }
   throw Error('Everpin did not become ready');
 }
+// 休止中のワーカーは、拡張機能のページからメッセージを送って起こす。
+async function wake() {
+  const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html`, background: true });
+  await sleep(500);
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  await send('Runtime.evaluate', { expression: "chrome.runtime.sendMessage({ type: 'settings', patch: {} })", awaitPromise: true }, sessionId);
+  await send('Target.closeTarget', { targetId });
+}
 async function ev(fn, arg) {
-  const sw = (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'service_worker' && t.url.includes(extId));
+  const worker = async () => (await send('Target.getTargets')).targetInfos
+    .find((t) => t.type === 'service_worker' && t.url.includes(extId));
+  let sw = await worker();
+  if (!sw) {
+    await wake();
+    sw = await worker();
+  }
   if (!sw) throw Error('no service worker');
   const { sessionId } = await send('Target.attachToTarget', { targetId: sw.targetId, flatten: true });
   const r = await send('Runtime.evaluate', { expression: `(${fn})(${JSON.stringify(arg)})`, awaitPromise: true, returnByValue: true }, sessionId);
@@ -101,6 +120,33 @@ try {
   await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
   await sleep(800);
   eq('手動で登録URLに戻す', await pins(), 'a,b');
+  // ego liteで固定タブを閉じたときの動き: 隣のタブへ移り、固定タブが休止中のタブに差し替わる。
+  for (const wasActive of [true, false]) {
+    let t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
+    await nav(t.id, 'b/deep');
+    await ev(async ([i, on]) => {
+      const [other] = await chrome.tabs.query({ pinned: false });
+      await chrome.tabs.update(on ? i : other.id, { active: true });
+    }, [t.id, wasActive]);
+    await sleep(wasActive ? 400 : 1800);
+    const kind = await ev(async ([i, active]) => {
+      let replaced = false;
+      const f = () => { replaced = true; };
+      chrome.tabs.onReplaced.addListener(f);
+      if (active) {
+        const [other] = await chrome.tabs.query({ pinned: false });
+        await chrome.tabs.update(other.id, { active: true });
+      }
+      const d = await chrome.tabs.discard(i);
+      await new Promise((r) => setTimeout(r, 50));
+      chrome.tabs.onReplaced.removeListener(f);
+      return { replaced, sameId: d?.id === i };
+    }, [t.id, wasActive]);
+    await sleep(2000);
+    t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
+    console.log('  ', JSON.stringify(kind));
+    eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), t.active], ['a,b', wasActive]);
+  }
   await nav(a, 'a/deep');
   await sleep(2500);
   await quit();
