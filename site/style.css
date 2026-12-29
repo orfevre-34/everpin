@@ -1,0 +1,192 @@
+@font-face { font-family: "Everpin Maru"; src: url("maru.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --green: #0f8060;
+  --accent: light-dark(#0f8060, #5fc9a4);
+  --on-accent: light-dark(#ffffff, #0e2a20);
+  --bg: light-dark(#ffffff, #141d1a);
+  --surface: light-dark(#ffffff, #22302a);
+  --text: light-dark(#1c2a25, #e9f3ee);
+  --sub: light-dark(#55645e, #a9bbb3);
+  --line: light-dark(#dfe9e4, #3a4b44);
+  --shadow: light-dark(rgb(16 70 52 / .16), rgb(0 0 0 / .4));
+  --t0: light-dark(#d6e9fd, #234567);
+  --t1: light-dark(#cdf1e2, #1f5442);
+  --t2: light-dark(#fdedb8, #57491b);
+  --t3: light-dark(#e8e0fc, #443a69);
+  --t4: light-dark(#ffdfd0, #643a28);
+  --t5: light-dark(#ffdce4, #653244);
+  /* 動き: 落ち着いた減速が基本。弾みはピンが刺さる瞬間だけに使う。 */
+  --move: cubic-bezier(.2, 0, 0, 1);
+  --round: "Everpin Maru", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.8 "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif; overflow-x: clip; -webkit-text-size-adjust: 100%; }
+h1, h2, .word { font-family: var(--round); font-weight: 700; line-height: 1.35; margin: 0; word-break: auto-phrase; text-wrap: balance; }
+a { color: inherit; text-underline-offset: .25em; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+svg { display: block; }
+.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 26px; border-radius: 26px; background: #fff; color: #0b5f47; font-weight: 700; text-decoration: none; transition: transform .15s var(--move); }
+.btn:hover { transform: translateY(-2px); }
+.green { background: var(--green); color: #fff; }
+.green :focus-visible, .green:focus-visible { outline-color: #fff; }
+
+/* ---- 冒頭: 引っぱっても、ピンの場所へ戻るカード ---- */
+.hero { position: relative; overflow: clip; height: max(620px, min(100svh, 860px)); display: grid; place-content: center; justify-items: center; gap: 44px; user-select: none; }
+.board { position: relative; width: min(76vw, 420px); height: 340px; }
+.slot { position: absolute; inset: 0; border: 3px dashed rgb(255 255 255 / .45); border-radius: 48px; transform: rotate(-2deg); }
+.card { position: absolute; inset: 0; display: grid; align-content: end; justify-items: center; padding: 0 20px 34px; border-radius: 48px; background: #fff; color: #1c2a25; text-align: center; box-shadow: 0 14px 34px rgb(4 44 32 / .35); }
+.card h1 { font-size: clamp(44px, 12vw, 64px); line-height: 1.15; color: #0b5f47; }
+.card p { margin: 6px 0 0; font-size: clamp(15px, 4.2vw, 18px); font-weight: 600; }
+.pull { cursor: grab; touch-action: pan-y; transform: translate(var(--x, 0px), var(--y, 0px)) rotate(var(--r, 0deg)); transition: transform .42s var(--move); }
+.pull.held { cursor: grabbing; transition: none; z-index: 5; }
+.bit { position: absolute; left: var(--l); top: var(--t); width: 144px; height: 124px; border-radius: 38px; background: var(--c); color: #1c2a25; display: grid; place-items: center; }
+.bit .i { width: 46px; height: 46px; }
+.pin { position: absolute; left: 50%; top: -14px; width: 216px; height: 216px; margin-left: -104px; overflow: visible; pointer-events: none; z-index: 6; }
+.pin .body { transition: transform .2s var(--move); }
+/* カードが離れている間は、緑の地に白いピン（アイコンと同じ配色）で「戻る場所」を示す。 */
+.pin .head { fill: var(--green); transition: fill .16s; }
+.pin .needle { fill: #4fb894; transition: fill .16s; }
+.lift .pin .head { fill: #fff; }
+.lift .pin .needle { fill: #9fe0c8; }
+.lift .pin .body { transform: translateY(-26px); }
+.lift .pin .ground { opacity: .5; }
+.wave { position: absolute; left: 50%; top: 58px; width: 150px; height: 150px; margin-left: -94px; border-radius: 50%; border: 4px solid #0f8060; opacity: 0; pointer-events: none; z-index: 5; }
+.struck .pin .body { animation: strike .34s cubic-bezier(.5, 0, 1, 1); }
+.struck .wave { animation: wave .6s ease-out .2s; }
+.struck .card { animation: hit .3s ease-out .2s; }
+@keyframes strike { from { transform: translateY(-46px); } 62% { transform: translateY(0); } 80% { transform: translateY(-5px); } }
+@keyframes wave { from { transform: scale(.4); opacity: .7; } }
+@keyframes hit { 35% { transform: translateY(6px) rotate(var(--r)) scale(.97); } }
+.calls { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; z-index: 3; }
+
+/* ---- できること: それぞれが触れる見本 ---- */
+main { max-width: 1160px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.scene { display: flex; flex-direction: column; gap: 32px; min-height: 480px; padding: 40px; border-radius: 48px; background: var(--c); user-select: none; }
+.scene h2 { font-size: clamp(25px, 3vw, 34px); }
+.scene .stage { flex: 1; display: grid; align-content: center; gap: 20px; }
+.wide { grid-column: 1 / -1; }
+
+.window { border-radius: 28px; background: var(--surface); box-shadow: 0 10px 26px var(--shadow); overflow: hidden; }
+.strip { position: relative; display: flex; height: 64px; padding: 10px 10px 0; background: light-dark(#eef4f1, #18231f); }
+.tab { flex: none; width: 56px; height: 54px; display: grid; place-items: center; border-radius: 18px 18px 0 0; transition: width .22s var(--move), transform .22s var(--move), opacity .16s, background .16s; }
+.tab[aria-pressed="true"], .tab.on { background: var(--surface); }
+.tab.gone { width: 0; transform: translateY(-22px) scale(.5); opacity: 0; }
+.fav { width: 32px; height: 32px; border-radius: 11px; display: grid; place-items: center; background: var(--k); color: #fff; }
+.fav .i { width: 20px; height: 20px; stroke-width: 2.2; }
+.page { height: 232px; padding: 34px 40px; display: grid; grid-template-columns: 116px 1fr; gap: 32px; align-items: center; }
+.page .fav { width: 116px; height: 116px; border-radius: 38px; }
+.page .fav .i { width: 60px; height: 60px; stroke-width: 1.8; }
+.page.swap > * { animation: fade .2s; }
+@keyframes fade { from { opacity: 0; } }
+.bars { display: grid; gap: 14px; }
+.bars i { height: 16px; border-radius: 8px; background: var(--line); }
+.bars i:first-child { height: 24px; border-radius: 12px; width: 46%; background: color-mix(in oklab, var(--k), var(--surface) 45%); }
+.bars i:last-child { width: 70%; }
+.keys { display: flex; justify-content: center; gap: 16px; }
+.key { display: flex; align-items: center; gap: 8px; }
+.cap { display: grid; place-items: center; height: 56px; min-width: 60px; padding: 0 16px; border-radius: 18px; background: var(--surface); box-shadow: 0 5px 0 var(--shadow); font-weight: 600; transition: transform .09s, box-shadow .09s; }
+.key:hover .cap { color: var(--accent); }
+.key:active .cap, .key.down .cap { transform: translateY(4px); box-shadow: 0 1px 0 var(--shadow); }
+.cap .i { width: 30px; height: 30px; }
+.cap .wheel { stroke: var(--accent); stroke-width: 3.4; }
+
+.bar { display: flex; align-items: center; gap: 12px; }
+.address { flex: 1; display: flex; align-items: center; gap: 10px; height: 60px; padding: 0 16px 0 14px; border-radius: 30px; background: var(--surface); box-shadow: 0 6px 16px var(--shadow); font-size: 16px; white-space: nowrap; overflow: hidden; }
+.address [data-fav] { flex: none; }
+.address b { flex: none; font-weight: 600; }
+.path { color: var(--sub); max-width: 160px; overflow: hidden; text-overflow: ellipsis; margin-left: -10px; transition: max-width .32s var(--move), opacity .2s; }
+.home .path { max-width: 0; opacity: 0; }
+.go { flex: none; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 30px; background: var(--accent); color: var(--on-accent); transition: transform .12s var(--move), opacity .2s; }
+.go:hover { transform: translateY(-2px); }
+.go:active { transform: scale(.94); }
+.home .go { opacity: .35; }
+.views { display: grid; overflow: hidden; border-radius: 28px; background: var(--surface); }
+.view { grid-area: 1 / 1; padding: 14px; transition: transform .34s var(--move), opacity .2s, visibility .34s; }
+.view.first { transform: translateX(-30%); opacity: 0; visibility: hidden; }
+.home .view.first { transform: none; opacity: 1; visibility: visible; }
+.home .view.deep { transform: translateX(100%); opacity: 0; visibility: hidden; }
+.view b, .view span, .view button { display: block; width: 100%; padding: 8px 14px; line-height: 1.75; text-align: left; border-radius: 14px; }
+.view button:hover { background: var(--t3); }
+
+.off .window { transform: scale(.96); background: light-dark(#2a3833, #0c1210); }
+.off .strip { background: none; }
+.window { transition: transform .24s var(--move), background .24s; }
+#start .tab.gone { width: 56px; transform: translateY(-30px); }
+#start .page { height: 128px; padding: 24px 28px; grid-template-columns: 1fr; }
+.off .page { visibility: hidden; }
+.power { justify-self: center; }
+
+.tiles { position: relative; height: 224px; }
+.tile { position: absolute; left: 0; top: 0; width: calc((100% - 24px) / 3); height: 106px; padding: 14px; border-radius: 28px; background: var(--surface); display: grid; place-items: center; touch-action: none; cursor: grab; transform: translate(calc(var(--col) * (100% + 12px)), calc(var(--row) * 118px)); transition: transform .24s var(--move), box-shadow .15s; }
+.tile.held { cursor: grabbing; z-index: 3; box-shadow: 0 12px 24px var(--shadow); transition: box-shadow .15s; transform: translate(var(--x), var(--y)) scale(1.05); }
+.tile .fav { width: 48px; height: 48px; border-radius: 17px; }
+.tile .fav .i { width: 30px; height: 30px; }
+#order .strip { border-radius: 24px; height: 60px; padding: 0; background: var(--surface); }
+#order .strip .fav { position: absolute; left: calc((100% / 6) * (var(--n) + .5) - 16px); top: 14px; transition: left .24s var(--move); }
+
+.big { justify-self: center; display: flex; align-items: center; gap: 18px; width: min(100%, 300px); height: 104px; padding: 0 26px; border-radius: 36px; background: var(--surface); box-shadow: 0 10px 26px var(--shadow); }
+.big .face { flex: none; display: grid; place-items: center; width: 60px; height: 60px; font-size: 46px; line-height: 1; }
+.big .fav { width: 56px; height: 56px; border-radius: 20px; }
+.big .fav .i { width: 34px; height: 34px; }
+.big .face > * { animation: pop .24s cubic-bezier(.05, .7, .1, 1); }
+.big > i { flex: 1; height: 16px; border-radius: 8px; background: var(--line); }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+.picks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.picks button { display: grid; place-items: center; height: 60px; border-radius: 20px; font-size: 30px; line-height: 1; background: color-mix(in oklab, var(--surface), transparent 45%); }
+.picks button:hover { background: var(--surface); }
+.picks [aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 3px var(--accent); }
+
+/* ---- 終わり ---- */
+.end { margin-top: 72px; padding: 88px 24px 40px; text-align: center; }
+.end h2 { font-size: clamp(27px, 5vw, 44px); }
+.end .calls { margin-top: 32px; }
+.end .line { border: 2px solid rgb(255 255 255 / .6); background: none; color: #fff; }
+.note { max-width: 34em; margin: 64px auto 0; font-size: 14px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; margin-top: 28px; font-size: 14px; }
+.foot a { padding: 10px 0; }
+
+/* ---- プライバシーポリシー ---- */
+.top { display: flex; align-items: center; max-width: 800px; margin: 0 auto; padding: 20px 24px; }
+.top a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; font-size: 22px; }
+.top img { width: 40px; height: 40px; }
+.policy { display: block; max-width: 800px; padding: 32px 24px 96px; overflow-wrap: anywhere; }
+.policy h1 { font-size: clamp(27px, 5.4vw, 40px); word-break: auto-phrase; }
+.policy h2 { margin: 56px 0 12px; font-size: 24px; }
+.policy a { color: var(--accent); }
+.policy ul { padding-left: 1.4em; }
+.policy li { margin: 8px 0; }
+.policy code { font: .92em/1.5 ui-monospace, Consolas, Menlo, monospace; padding: 2px 6px; border-radius: 8px; background: var(--t1); }
+table { width: 100%; margin: 24px 0; border-collapse: separate; border-spacing: 0; font-size: 15px; line-height: 1.7; border-radius: 28px; overflow: hidden; background: light-dark(#f1f8f5, #1c2824); }
+th, td { padding: 14px 16px; text-align: left; vertical-align: top; }
+th { background: var(--t1); }
+th:nth-child(n+3), td:nth-child(n+3) { width: 8.6em; }
+td { border-top: 1px solid var(--line); }
+tbody tr:first-child td { border-top: 0; }
+
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; }
+  .scene { padding: 32px 20px 28px; border-radius: 40px; min-height: 430px; }
+  .hero { height: max(600px, min(100svh, 780px)); }
+  .bit { width: 96px; height: 84px; border-radius: 28px; left: var(--ml); top: var(--mt); }
+  .bit .i { width: 34px; height: 34px; }
+  .page { height: 176px; padding: 20px; gap: 20px; grid-template-columns: 84px 1fr; }
+  .page .fav { width: 84px; height: 84px; border-radius: 28px; }
+  .page .fav .i { width: 44px; height: 44px; }
+  .end { margin-top: 40px; padding-top: 72px; }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  table, tbody, tr, td { display: block; }
+  tr { padding: 14px 18px; border-top: 1px solid var(--line); }
+  tbody tr:first-child { border-top: 0; }
+  td, td:nth-child(n+3) { width: auto; padding: 3px 0; border: 0; }
+  td:first-child { font-weight: 700; }
+  td:nth-child(n+3)::before { content: attr(data-l) "："; color: var(--sub); }
+}
+@media (max-width: 360px) { .strip { padding-inline: 6px; } .tab { width: 48px; } .big { padding: 0 20px; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation: none !important; }
+}
