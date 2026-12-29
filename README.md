@@ -11,9 +11,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/pin.gif" width="300" alt="パネルでピンをつまんでカードに刺すと、今見ているページが登録され、タイルに加わる">
-  &nbsp;
-  <img src="docs/icons.png" width="300" alt="タイルのアイコンを絵文字から選ぶ画面。サイトへの許可が必要なことを表示している">
+  <img src="docs/pin.gif" width="270" alt="パネルでピンをつまんでカードに刺すと、今見ているページが登録され、タイルに加わる">
+  <img src="docs/icons.png" width="270" alt="タイルのアイコンを絵文字から選ぶ画面。サイトへの許可が必要なことを表示している">
 </p>
 
 ## できること
