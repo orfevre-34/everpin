@@ -1,7 +1,7 @@
 // Everpin: 固定タブに「登録URL」を持たせる。
 //
 // 保存データ
-//   storage.local   items:    [{ id, url, title, lastUrl, prevUrl }]  並び順 = 固定タブの並び順
+//   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl }]  並び順 = 固定タブの並び順
 //                   settings: { resetOnStartup, activateOnClose }
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
@@ -10,7 +10,8 @@
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
 // 処理時点のブラウザに問い合わせるため、遅れて届いたイベントを処理しても結果は変わらない。
 
-const DEFAULTS = { resetOnStartup: true, activateOnClose: true };
+importScripts('shared.js');
+
 const { local, session } = chrome.storage;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,15 +24,23 @@ function enqueue(fn) {
 
 // ---- 保存データ ----
 const getItems = async () => (await local.get('items')).items ?? [];
-const setItems = (items) => local.set({ items });
+// 色が未定の項目には、いちばん使われていない色を割り当てる。一度決めた色は変えない。
+function withTones(items) {
+  const used = Array(TONES).fill(0);
+  for (const i of items) if (i.tone !== undefined) used[i.tone]++;
+  return items.map((i) => {
+    if (i.tone !== undefined) return i;
+    const tone = used.indexOf(Math.min(...used));
+    used[tone]++;
+    return { ...i, tone };
+  });
+}
+const setItems = (items) => local.set({ items: withTones(items) });
 const getSettings = async () => ({ ...DEFAULTS, ...(await local.get('settings')).settings });
 const getBind = async () => (await session.get('bind')).bind ?? {};
 const setBind = (bind) => session.set({ bind });
 
 // ---- タブの補助 ----
-const tabUrl = (tab) => tab.pendingUrl || tab.url || '';
-const canRegister = (url) =>
-  /^(https?|file|chrome|chrome-extension):/.test(url) && !/^chrome:\/\/(newtab|new-tab-page)/.test(url);
 const getTab = (id) => chrome.tabs.get(id).catch(() => null);
 const pinnedTabs = async () =>
   (await chrome.tabs.query({ pinned: true, windowType: 'normal' })).filter((t) => !t.incognito);
@@ -95,11 +104,16 @@ function tooFrequent(itemId) {
   return times.length >= 8;
 }
 
-async function openItem(item, windowId, active) {
+// 登録リストの並び順から、そのウィンドウ内でのタブの位置を求める。
+async function indexFor(itemId, windowId) {
   const items = await getItems();
   const bind = await getBind();
-  const before = new Set(items.slice(0, items.findIndex((i) => i.id === item.id)).map((i) => i.id));
-  const index = (await pinnedTabs()).filter((t) => t.windowId === windowId && before.has(bind[t.id])).length;
+  const before = new Set(items.slice(0, items.findIndex((i) => i.id === itemId)).map((i) => i.id));
+  return (await pinnedTabs()).filter((t) => t.windowId === windowId && before.has(bind[t.id])).length;
+}
+
+async function openItem(item, windowId, active) {
+  const index = await indexFor(item.id, windowId);
   const tab = await retry(() => chrome.tabs.create({ windowId, index, url: item.url, pinned: true, active }));
   await setBind({ ...(await getBind()), [tab.id]: item.id });
   await patchItem(item.id, { prevUrl: item.lastUrl, lastUrl: item.url });
@@ -187,6 +201,7 @@ function init() {
   return (initPromise ??= enqueue(async () => {
     const firstRun = !(await session.get('ready')).ready;
     if (firstRun) {
+      await setItems(await getItems()); // 旧版の登録内容にも色を割り当てる
       await settle();
       const { resetOnStartup } = await getSettings();
       await reconcile({ startup: browserStarted, reset: browserStarted && resetOnStartup });
@@ -316,6 +331,24 @@ async function find(itemId) {
 }
 
 const actions = {
+  async pin({ tabId }) {
+    const tab = await getTab(tabId);
+    if (!tab || tab.incognito || !canRegister(tabUrl(tab))) throw new Error('このページは登録できません');
+    if ((await getBind())[tabId]) return;
+    await retry(() => chrome.tabs.update(tabId, { pinned: true }));
+    await register(tab);
+  },
+  // 「登録を外す」の取り消し。登録内容と並び順を元に戻す。
+  async restore({ item, position, tabId, windowId }) {
+    const items = await getItems();
+    if (items.some((i) => i.id === item.id)) return;
+    await setItems(items.toSpliced(position, 0, item));
+    const tab = tabId ? await getTab(tabId) : null;
+    if (!tab) return void (await openItem(item, windowId, false));
+    await setBind({ ...(await getBind()), [tabId]: item.id });
+    await retry(() => chrome.tabs.update(tabId, { pinned: true }));
+    await retry(async () => chrome.tabs.move(tabId, { index: await indexFor(item.id, tab.windowId) }));
+  },
   async open({ itemId, windowId }) {
     const { item, tab } = await find(itemId);
     if (!item) return;

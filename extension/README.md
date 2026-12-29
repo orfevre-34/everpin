@@ -1,4 +1,4 @@
-# Everpin（試作版 0.1.2）
+# Everpin（試作版 0.2.0）
 
 Chromeの固定タブに登録URLを持たせる拡張機能です。
 
@@ -6,6 +6,7 @@ Chromeの固定タブに登録URLを持たせる拡張機能です。
 - 閉じる: 中クリックやCtrl+Wで閉じると、同じ位置に登録URLで開き直す
 - 起動時: 登録URLへ戻し、足りない固定タブを補い、重複を片付ける
 - 手動で戻す: ツールバーのパネル、または Alt+Shift+H
+- パネル: 今見ているページのカードにピンを刺すと登録、抜くと解除。クリックだけでも操作できる
 
 ## 権限
 
@@ -18,3 +19,4 @@ Chromeの固定タブに登録URLを持たせる拡張機能です。
 - 名前: `manifest.json` の `name` と `default_title`、`popup.html` の `title`
 - アイコン: `icons/` の同名PNG
 - アクセント色: `popup.css` 冒頭の `--accent`
+- タイルの色: `popup.css` の `data-tone`（数は `shared.js` の `TONES`）

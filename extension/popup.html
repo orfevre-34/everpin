@@ -6,15 +6,67 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<h1>登録中の固定タブ</h1>
-<ul id="list"></ul>
-<p id="empty" hidden>まだ登録がありません。タブを右クリックして「固定」を選ぶと、そのときのURLが登録されます。</p>
-<p id="error" role="alert" hidden></p>
-<fieldset>
-  <legend>動作</legend>
-  <label><input type="checkbox" id="resetOnStartup"> Chromeの起動時に登録URLへ戻す</label>
-  <label><input type="checkbox" id="activateOnClose"> 表示中の固定タブを閉じたら、そのタブを表示し続ける</label>
-</fieldset>
+<div id="app">
+  <header>
+    <h1>Everpin</h1>
+    <button id="settingsButton" class="round" aria-label="設定" title="設定"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9M16 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5"/></svg></button>
+  </header>
+
+  <section id="stage" aria-label="今見ているページ" data-phase="out">
+    <div id="target">
+      <div id="card">
+        <span class="favicon"><img id="nowIcon" alt=""></span>
+        <div class="page"><b id="nowTitle"></b><small id="nowUrl"></small></div>
+      </div>
+    </div>
+    <span id="wave" aria-hidden="true"></span>
+    <button id="pin">
+      <svg width="88" height="88" viewBox="0 0 128 128" aria-hidden="true">
+        <defs><clipPath id="surface"><rect x="-60" y="-160" width="248" height="248"/></clipPath></defs>
+        <ellipse id="pinShadow" cx="55" cy="87" rx="15" ry="5"/>
+        <g transform="rotate(24 64 64)"><g clip-path="url(#surface)"><g id="pinBody">
+          <rect class="needle" x="58.5" y="70" width="11" height="32" rx="5.5"/>
+          <path class="head" d="M50 28H78A7 7 0 0 1 80 41.7C77 43 76 46 77 49C79 55 90 58 90 68C90 74 86 77 80 77H48C42 77 38 74 38 68C38 58 49 55 51 49C52 46 51 43 48 41.7A7 7 0 0 1 50 28Z"/>
+        </g></g></g>
+      </svg>
+    </button>
+    <p id="hint"></p>
+  </section>
+
+  <h2>留めているページ</h2>
+  <div id="scroll">
+    <div id="tiles"></div>
+    <p id="empty" hidden>ピンを刺したページが、ここに並びます。</p>
+  </div>
+</div>
+
+<div id="sheet" hidden>
+  <button id="sheetClose" aria-label="閉じる"></button>
+  <section class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h2 id="sheetTitle"></h2>
+    <div id="itemSheet">
+      <p id="sheetUrl"></p>
+      <button class="row" id="doReset"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>登録URLに戻す</button>
+      <button class="row" id="doSetHome"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>今のURLを登録し直す</button>
+      <button class="row" id="doRemove"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>ピンを抜いて登録を外す</button>
+    </div>
+    <div id="settingsSheet">
+      <label class="row"><input type="checkbox" id="resetOnStartup">Chromeの起動時に登録URLへ戻す</label>
+      <label class="row"><input type="checkbox" id="activateOnClose">表示中の固定タブを閉じても、そのタブを表示し続ける</label>
+    </div>
+  </section>
+</div>
+
+<div id="toastArea" role="status"></div>
+
+<template id="tileTemplate">
+  <div class="tile">
+    <button class="open"><span class="face"><img alt=""><b></b></span></button>
+    <button class="menu round" title="操作"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+    <button class="back"><span class="face"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>戻す</span></button>
+  </div>
+</template>
+<script src="shared.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

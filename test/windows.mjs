@@ -25,7 +25,10 @@ await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${web.address().port}/`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everpin-test-'));
 fs.mkdirSync(`${dir}/Default`);
-fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({ session: { restore_on_startup: 1 } }));
+fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({
+  session: { restore_on_startup: 1 },
+  extensions: { ui: { developer_mode: true } }, // オフだと読み込んだ拡張機能が無効になる
+}));
 
 let proc, ws, send, extId;
 async function launch() {

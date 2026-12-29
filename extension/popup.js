@@ -1,69 +1,274 @@
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { resetOnStartup: true, activateOnClose: true };
+const stage = $('stage');
+const pin = $('pin');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const wait = (ms) => new Promise((r) => setTimeout(r, calm.matches ? 0 : ms));
+const favicon = (url) => chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`);
+const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+
+// ---- 状態 ----
+let view = { items: [], tabs: new Map(), now: null, nowItem: null };
+let sheet = null; // null | 'settings' | 登録項目のid
+let busy = false; // ピンの動きの途中は、描き直しを終わりまで待つ
+
+async function load() {
+  const [{ items = [], settings }, { bind = {} }, pinned, [now]] = await Promise.all([
+    chrome.storage.local.get(['items', 'settings']),
+    chrome.storage.session.get('bind'),
+    chrome.tabs.query({ pinned: true }),
+    chrome.tabs.query({ active: true, currentWindow: true }),
+  ]);
+  const tabs = new Map(pinned.filter((t) => bind[t.id]).map((t) => [bind[t.id], t]));
+  view = { items, tabs, now, nowItem: items.find((i) => i.id === bind[now?.id]) ?? null, settings: { ...DEFAULTS, ...settings } };
+}
+const isAway = (item) => {
+  const tab = view.tabs.get(item.id);
+  return !!tab && tabUrl(tab) !== item.url;
+};
 
 async function send(msg) {
   const res = await chrome.runtime.sendMessage(msg);
-  $('error').hidden = res.ok;
-  if (!res.ok) $('error').textContent = `操作に失敗しました: ${res.error}`;
-  await render();
-  return res.ok;
+  if (!res?.ok) say(`操作に失敗しました（${res?.error ?? '応答なし'}）`);
+  return !!res?.ok;
 }
 
-function button(label, title, onClick, disabled = false) {
-  const b = document.createElement('button');
-  b.textContent = label;
-  b.title = title;
-  b.disabled = disabled;
-  b.addEventListener('click', onClick);
-  return b;
+// ---- 描画 ----
+// タイルは項目ごとに同じ要素を使い回す。作り直すと、押している途中のクリックが失われる。
+const tiles = new Map();
+let firstRender = true;
+
+function makeTile(id) {
+  const el = $('tileTemplate').content.firstElementChild.cloneNode(true);
+  el.querySelector('.open').addEventListener('click', () => openTab(id));
+  el.querySelector('.menu').addEventListener('click', () => openSheet(id));
+  el.querySelector('.back').addEventListener('click', () => reset(id));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); openSheet(id); });
+  if (!firstRender) el.classList.add('fresh');
+  return el;
+}
+
+const set = (node, key, value) => { if (node[key] !== value) node[key] = value; };
+const attr = (node, key, value) => { if (node.getAttribute(key) !== value) node.setAttribute(key, value); };
+
+function renderTiles() {
+  const { items } = view;
+  for (const [id, el] of tiles) if (!items.some((i) => i.id === id)) { el.remove(); tiles.delete(id); }
+  items.forEach((item, n) => {
+    if (!tiles.has(item.id)) tiles.set(item.id, makeTile(item.id));
+    const el = tiles.get(item.id);
+    if ($('tiles').children[n] !== el) $('tiles').insertBefore(el, $('tiles').children[n] ?? null);
+    attr(el, 'data-tone', String(item.tone ?? n % TONES));
+    el.classList.toggle('away', isAway(item));
+    set(el.querySelector('b'), 'textContent', item.title);
+    attr(el.querySelector('img'), 'src', favicon(item.url));
+    attr(el.querySelector('.open'), 'title', item.url);
+    attr(el.querySelector('.open'), 'aria-label', `${item.title}のタブを表示`);
+    attr(el.querySelector('.menu'), 'aria-label', `${item.title}の操作`);
+    attr(el.querySelector('.back'), 'aria-label', `${item.title}を登録URLに戻す`);
+  });
+  $('empty').hidden = items.length > 0;
+}
+
+function setPhase(phase) {
+  stage.dataset.phase = phase;
+  const url = view.now ? tabUrl(view.now) : '';
+  const allowed = canRegister(url);
+  const label = phase === 'out' ? 'ピンを刺して登録する' : 'ピンを抜いて登録を外す';
+  attr(pin, 'aria-label', label);
+  attr(pin, 'title', label);
+  attr(pin, 'aria-pressed', String(phase !== 'out'));
+  pin.disabled = phase === 'out' && !allowed;
+  updateHint();
+}
+
+function updateHint() {
+  const out = stage.dataset.phase === 'out';
+  const over = stage.classList.contains('over');
+  let text = '登録済み。ピンを抜くと外れます';
+  if (out) text = pin.disabled ? 'このページは登録できません' : over ? '離すと刺さります' : 'ピンをつまんで、カードに刺す';
+  else if (stage.classList.contains('dragging') && !over) text = '離すと抜けます';
+  set($('hint'), 'textContent', text);
+}
+
+function renderNow() {
+  const { now, nowItem } = view;
+  const url = now ? tabUrl(now) : '';
+  set($('nowTitle'), 'textContent', now?.title || url || 'ページがありません');
+  set($('nowUrl'), 'textContent', shortUrl(url));
+  attr($('nowUrl'), 'title', url);
+  attr($('nowIcon'), 'src', favicon(url));
+  if (!drag) setPhase(nowItem ? 'in' : 'out');
+}
+
+function renderSheet() {
+  const item = view.items.find((i) => i.id === sheet);
+  if (sheet && sheet !== 'settings' && !item) return closeSheet();
+  $('sheet').hidden = !sheet;
+  $('app').inert = !!sheet;
+  $('itemSheet').hidden = !item;
+  $('settingsSheet').hidden = sheet !== 'settings';
+  set($('sheetTitle'), 'textContent', item ? item.title : '設定');
+  if (item) {
+    set($('sheetUrl'), 'textContent', `登録URL: ${item.url}`);
+    const tab = view.tabs.get(item.id);
+    $('doReset').disabled = !isAway(item);
+    $('doSetHome').disabled = !isAway(item) || !canRegister(tabUrl(tab));
+  }
+  for (const key of Object.keys(DEFAULTS)) $(key).checked = view.settings[key];
 }
 
 async function render() {
-  const { items = [], settings } = await chrome.storage.local.get(['items', 'settings']);
-  const { bind = {} } = await chrome.storage.session.get('bind');
-  const tabs = new Map((await chrome.tabs.query({ pinned: true })).map((t) => [bind[t.id], t]));
+  await load();
+  if (busy) return;
+  renderTiles();
+  renderNow();
+  renderSheet();
+  firstRender = false;
+}
+// 続けて届いた変更は1回の描画にまとめる。
+let timer = null;
+const refresh = () => { timer ??= setTimeout(() => { timer = null; render(); }, 30); };
 
-  $('empty').hidden = items.length > 0;
-  $('list').replaceChildren(...items.map((item) => {
-    const tab = tabs.get(item.id);
-    const away = !!tab && (tab.pendingUrl || tab.url) !== item.url;
-
-    const icon = document.createElement('img');
-    icon.alt = '';
-    icon.src = chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(item.url)}&size=32`);
-    const text = document.createElement('span');
-    const title = document.createElement('b');
-    title.textContent = item.title;
-    const url = document.createElement('small');
-    url.textContent = item.url;
-    text.append(title, url);
-
-    const open = button('', `${item.url} のタブを表示`, async () => {
-      const { id: windowId } = await chrome.windows.getCurrent();
-      if (await send({ type: 'open', itemId: item.id, windowId })) window.close();
-    });
-    open.className = 'open';
-    open.append(icon, text);
-
-    const actions = document.createElement('div');
-    actions.className = 'actions';
-    actions.append(
-      button('登録URLに戻す', '登録したURLを開き直します', () => send({ type: 'reset', itemId: item.id }), !away),
-      button('今のURLを登録', 'このタブで開いているURLを新しい登録URLにします', () => send({ type: 'setHome', itemId: item.id }), !away),
-      button('登録を外す', '固定を解除し、通常のタブに戻します', () => send({ type: 'remove', itemId: item.id })),
-    );
-
-    const li = document.createElement('li');
-    li.append(open, actions);
-    return li;
-  }));
-
-  const current = { ...DEFAULTS, ...settings };
-  for (const key of Object.keys(DEFAULTS)) $(key).checked = current[key];
+// ---- お知らせ ----
+let toastTimer;
+function say(text, undo) {
+  clearTimeout(toastTimer);
+  const el = document.createElement('div');
+  el.className = 'toast';
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.append(span);
+  if (undo) {
+    const b = document.createElement('button');
+    b.textContent = '元に戻す';
+    b.addEventListener('click', () => { $('toastArea').replaceChildren(); undo(); });
+    el.append(b);
+  }
+  $('toastArea').replaceChildren(el);
+  toastTimer = setTimeout(() => $('toastArea').replaceChildren(), undo ? 6000 : 2600);
 }
 
+// ---- 操作 ----
+async function openTab(itemId) {
+  const { id: windowId } = await chrome.windows.getCurrent();
+  if (await send({ type: 'open', itemId, windowId })) window.close();
+}
+async function reset(itemId) {
+  closeSheet();
+  if (await send({ type: 'reset', itemId })) say('登録URLに戻しました');
+}
+async function setHome(itemId) {
+  closeSheet();
+  if (await send({ type: 'setHome', itemId })) say('登録URLを変更しました');
+}
+async function remove(itemId) {
+  const position = view.items.findIndex((i) => i.id === itemId);
+  const item = view.items[position];
+  if (!item) return;
+  const tab = view.tabs.get(itemId);
+  closeSheet();
+  if (!(await send({ type: 'remove', itemId }))) return;
+  const { id: windowId } = await chrome.windows.getCurrent();
+  say('登録を外しました', () => send({ type: 'restore', item, position, tabId: tab?.id, windowId }));
+}
+
+// 刺す: 持ち上げて運ぶ → 降ろす → 刺さった瞬間にカードが沈み、一覧に加わる
+async function stick() {
+  if (busy || !view.now) return;
+  busy = true;
+  setPhase('lift');
+  const done = send({ type: 'pin', tabId: view.now.id });
+  await wait(200);
+  const ok = await done;
+  if (ok) {
+    setPhase('in');
+    stage.classList.add('struck');
+    await wait(160);
+  }
+  busy = false;
+  await render();
+  if (ok) say('このページを登録しました');
+}
+stage.addEventListener('animationend', (e) => { if (e.animationName === 'wave') stage.classList.remove('struck'); });
+
+const toggle = () => (view.nowItem ? remove(view.nowItem.id) : stick());
+
+// ---- ピンをつまむ ----
+let drag = null;
+let moved = false;
+function overCard(e) {
+  const b = $('target').getBoundingClientRect();
+  return e.clientX > b.left - 12 && e.clientX < b.right + 12 && e.clientY > b.top - 12 && e.clientY < b.bottom + 12;
+}
+function endDrag() {
+  drag = null;
+  stage.classList.remove('dragging', 'over');
+  pin.style.removeProperty('--dx');
+  pin.style.removeProperty('--dy');
+  updateHint();
+}
+pin.addEventListener('pointerdown', (e) => {
+  if (e.button || busy) return;
+  moved = false;
+  drag = { x: e.clientX, y: e.clientY };
+  pin.setPointerCapture(e.pointerId);
+});
+pin.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x;
+  const dy = e.clientY - drag.y;
+  if (!moved && Math.hypot(dx, dy) < 5) return;
+  moved = true;
+  stage.classList.add('dragging');
+  stage.classList.toggle('over', overCard(e));
+  pin.style.setProperty('--dx', `${dx}px`);
+  pin.style.setProperty('--dy', `${dy}px`);
+  updateHint();
+});
+pin.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const over = overCard(e);
+  endDrag();
+  if (moved && over !== !!view.nowItem) toggle();
+});
+pin.addEventListener('pointercancel', endDrag);
+// つまんで動かした後に届くclickは無視する。キーボード操作（detailが0）は常に受け付ける。
+pin.addEventListener('click', (e) => { if (!moved || !e.detail) toggle(); });
+
+// ---- 下から出る操作と設定 ----
+let returnFocus = null;
+function openSheet(which) {
+  returnFocus = document.activeElement;
+  sheet = which;
+  $('toastArea').replaceChildren();
+  renderSheet();
+  $('sheet').querySelector('.panel :is(button, input):not(:disabled, [hidden] *)')?.focus();
+}
+function closeSheet() {
+  if (!sheet) return;
+  sheet = null;
+  $('sheet').hidden = true;
+  $('app').inert = false;
+  if (returnFocus?.isConnected) returnFocus.focus();
+}
+$('settingsButton').addEventListener('click', () => openSheet('settings'));
+$('sheetClose').addEventListener('click', closeSheet);
+$('doReset').addEventListener('click', () => reset(sheet));
+$('doSetHome').addEventListener('click', () => setHome(sheet));
+$('doRemove').addEventListener('click', () => remove(sheet));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !sheet) return;
+  e.preventDefault();
+  closeSheet();
+});
 for (const key of Object.keys(DEFAULTS)) {
   $(key).addEventListener('change', (e) => send({ type: 'settings', patch: { [key]: e.target.checked } }));
 }
-chrome.storage.onChanged.addListener(render);
-render();
+
+// ---- 起動 ----
+chrome.storage.onChanged.addListener(refresh);
+chrome.tabs.onUpdated.addListener(refresh);
+chrome.tabs.onActivated.addListener(refresh);
+// 開いた瞬間は、登録済みのピンが動いて見えないようにする。
+stage.classList.add('instant');
+render().then(() => requestAnimationFrame(() => stage.classList.remove('instant')));
