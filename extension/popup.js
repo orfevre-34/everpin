@@ -7,7 +7,7 @@ const favicon = (url) => chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURICo
 const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 
 // ---- 状態 ----
-let view = { items: [], tabs: new Map(), now: null, nowItem: null };
+let view = { items: [], tabs: new Map(), now: null, nowItem: null, twin: null };
 let sheet = null; // null | 'settings' | 登録項目のid
 let busy = false; // ピンの動きの途中は、描き直しを終わりまで待つ
 
@@ -19,7 +19,10 @@ async function load() {
     chrome.tabs.query({ active: true, currentWindow: true }),
   ]);
   const tabs = new Map(pinned.filter((t) => bind[t.id]).map((t) => [bind[t.id], t]));
-  view = { items, tabs, now, nowItem: items.find((i) => i.id === bind[now?.id]) ?? null, settings: { ...DEFAULTS, ...settings } };
+  const nowItem = items.find((i) => i.id === bind[now?.id]) ?? null;
+  // 今のタブとは別の固定タブで、同じページが登録済みなら、その項目。
+  const twin = now && !nowItem ? findRegistered(items, tabUrl(now)) ?? null : null;
+  view = { items, tabs, now, nowItem, twin, settings: { ...DEFAULTS, ...settings } };
 }
 const isAway = (item) => {
   const tab = view.tabs.get(item.id);
@@ -28,7 +31,10 @@ const isAway = (item) => {
 
 async function send(msg) {
   const res = await chrome.runtime.sendMessage(msg);
-  if (!res?.ok) say(`操作に失敗しました（${res?.error ?? '応答なし'}）`);
+  if (!res?.ok) {
+    console.warn('[Everpin]', msg.type, res?.error);
+    fail();
+  }
   return !!res?.ok;
 }
 
@@ -73,6 +79,7 @@ function renderTiles() {
     if ($('tiles').children[n] !== el) $('tiles').insertBefore(el, $('tiles').children[n] ?? null);
     attr(el, 'data-tone', String(item.tone ?? n % TONES));
     el.classList.toggle('away', isAway(item));
+    el.classList.toggle('twin', item.id === view.twin?.id);
     set(el.querySelector('b'), 'textContent', item.title);
     attr(el.querySelector('img'), 'src', favicon(item.url));
     attr(el.querySelector('.open'), 'title', item.url);
@@ -95,23 +102,15 @@ function renderTiles() {
 
 function setPhase(phase) {
   stage.dataset.phase = phase;
-  const url = view.now ? tabUrl(view.now) : '';
-  const allowed = canRegister(url);
-  const label = phase === 'out' ? 'ピンを刺して登録する' : 'ピンを抜いて登録を外す';
-  attr(pin, 'aria-label', label);
-  attr(pin, 'title', label);
+  const duplicate = phase === 'in' && !view.nowItem && !!view.twin;
+  const blocked = phase === 'out' && !canRegister(view.now ? tabUrl(view.now) : '');
+  stage.classList.toggle('duplicate', duplicate);
+  stage.classList.toggle('blocked', blocked);
+  pin.disabled = duplicate || blocked;
+  attr(pin, 'aria-label', duplicate ? 'すでに留めてあります' : phase === 'out' ? 'ピンを刺して登録する' : 'ピンを抜いて登録を外す');
   attr(pin, 'aria-pressed', String(phase !== 'out'));
-  pin.disabled = phase === 'out' && !allowed;
-  updateHint();
-}
-
-function updateHint() {
-  const out = stage.dataset.phase === 'out';
-  const over = stage.classList.contains('over');
-  let text = '登録済み。ピンを抜くと外れます';
-  if (out) text = pin.disabled ? 'このページは登録できません' : over ? '離すと刺さります' : 'ピンをつまんで、カードに刺す';
-  else if (stage.classList.contains('dragging') && !over) text = '離すと抜けます';
-  set($('hint'), 'textContent', text);
+  attr($('card'), 'aria-label', duplicate ? '留めてあるタブへ移動' : view.now?.title || '今見ているページ');
+  $('card').tabIndex = duplicate ? 0 : -1;
 }
 
 function renderNow() {
@@ -121,7 +120,7 @@ function renderNow() {
   set($('nowUrl'), 'textContent', shortUrl(url));
   attr($('nowUrl'), 'title', url);
   attr($('nowIcon'), 'src', favicon(url));
-  if (!drag) setPhase(nowItem ? 'in' : 'out');
+  if (!drag) setPhase(nowItem || view.twin ? 'in' : 'out');
 }
 
 function renderSheet() {
@@ -131,8 +130,9 @@ function renderSheet() {
   $('app').inert = !!sheet;
   $('itemSheet').hidden = !item;
   $('settingsSheet').hidden = sheet !== 'settings';
-  set($('sheetTitle'), 'textContent', item ? item.title : '設定');
+  attr($('sheet').querySelector('.panel'), 'aria-labelledby', item ? 'sheetTitle' : 'settingsTitle');
   if (item) {
+    set($('sheetTitle'), 'textContent', item.title);
     // 入力の途中で描き直しが来ても、書きかけの文字は残す。
     const input = $('urlInput');
     if (input.dataset.saved !== `${item.id} ${item.url}`) {
@@ -141,9 +141,14 @@ function renderSheet() {
       showUrlError('');
     }
     $('urlSave').disabled = input.value.trim() === item.url;
-    const tab = view.tabs.get(item.id);
-    $('doReset').disabled = !isAway(item);
-    $('doSetHome').disabled = !isAway(item) || !canRegister(tabUrl(tab));
+    // 登録URLから離れているときは、今のURLを入力の候補として出す。
+    const url = isAway(item) ? tabUrl(view.tabs.get(item.id)) : '';
+    $('useCurrent').hidden = !canRegister(url) || input.value === url;
+    if (url) {
+      attr($('useCurrent').querySelector('img'), 'src', favicon(url));
+      set($('useCurrent').querySelector('span'), 'textContent', shortUrl(url));
+      attr($('useCurrent'), 'aria-label', `今のURLを入力: ${url}`);
+    }
   }
   for (const key of Object.keys(DEFAULTS)) $(key).checked = view.settings[key];
 }
@@ -160,23 +165,26 @@ async function render() {
 let timer = null;
 const refresh = () => { timer ??= setTimeout(() => { timer = null; render(); }, 30); };
 
-// ---- お知らせ ----
+// ---- 取り消しと失敗 ----
 let toastTimer;
-function say(text, undo) {
+function show(el, ms) {
   clearTimeout(toastTimer);
+  $('toastArea').replaceChildren(el);
+  toastTimer = setTimeout(() => $('toastArea').replaceChildren(), ms);
+}
+function fail() {
   const el = document.createElement('div');
   el.className = 'toast';
-  const span = document.createElement('span');
-  span.textContent = text;
-  el.append(span);
-  if (undo) {
-    const b = document.createElement('button');
-    b.textContent = '元に戻す';
-    b.addEventListener('click', () => { $('toastArea').replaceChildren(); undo(); });
-    el.append(b);
-  }
-  $('toastArea').replaceChildren(el);
-  toastTimer = setTimeout(() => $('toastArea').replaceChildren(), undo ? 6000 : 2600);
+  el.textContent = '失敗しました';
+  show(el, 2600);
+}
+// 直前の操作を取り消すボタン。何が戻るかは、そのページのアイコンで示す。
+function offerUndo(item, label, undo) {
+  const el = $('undoTemplate').content.firstElementChild.cloneNode(true);
+  el.querySelector('img').src = favicon(item.url);
+  el.setAttribute('aria-label', label);
+  el.addEventListener('click', () => { $('toastArea').replaceChildren(); undo(); });
+  show(el, 6000);
 }
 
 // ---- 操作 ----
@@ -186,13 +194,13 @@ async function openTab(itemId) {
 }
 async function reset(itemId) {
   closeSheet();
-  if (await send({ type: 'reset', itemId })) say('登録URLに戻しました');
+  await send({ type: 'reset', itemId });
 }
 async function setHome(itemId, url) {
   const before = view.items.find((i) => i.id === itemId);
   closeSheet();
   if (!(await send({ type: 'setHome', itemId, url })) || before?.url === url) return;
-  say('登録URLを変更しました', () => send({ type: 'setHome', itemId, url: before.url, title: before.title }));
+  offerUndo(before, '登録URLの変更を取り消す', () => send({ type: 'setHome', itemId, url: before.url, title: before.title }));
 }
 async function remove(itemId) {
   if (busy) return;
@@ -211,7 +219,7 @@ async function remove(itemId) {
   await render();
   if (!ok) return;
   const { id: windowId } = await chrome.windows.getCurrent();
-  say('登録を外しました', () => send({ type: 'restore', item, position, tabId: tab?.id, windowId }));
+  offerUndo(item, '登録を元に戻す', () => send({ type: 'restore', item, position, tabId: tab?.id, windowId }));
 }
 
 // 刺す: 持ち上げて運ぶ → 降ろす → 刺さった瞬間にカードが沈み、一覧に加わる
@@ -229,7 +237,6 @@ async function stick() {
   }
   busy = false;
   await render();
-  if (ok) say('このページを登録しました');
 }
 stage.addEventListener('animationend', (e) => { if (e.animationName === 'wave') stage.classList.remove('struck'); });
 
@@ -247,7 +254,6 @@ function endDrag() {
   stage.classList.remove('dragging', 'over');
   pin.style.removeProperty('--dx');
   pin.style.removeProperty('--dy');
-  updateHint();
 }
 pin.addEventListener('pointerdown', (e) => {
   if (e.button || busy) return;
@@ -265,7 +271,6 @@ pin.addEventListener('pointermove', (e) => {
   stage.classList.toggle('over', overCard(e));
   pin.style.setProperty('--dx', `${dx}px`);
   pin.style.setProperty('--dy', `${dy}px`);
-  updateHint();
 });
 pin.addEventListener('pointerup', (e) => {
   if (!drag) return;
@@ -299,7 +304,9 @@ function closeSheet() {
 function showUrlError(text) {
   set($('urlError'), 'textContent', text);
   attr($('urlInput'), 'aria-invalid', String(!!text));
+  if (text) $('urlForm').classList.add('wrong');
 }
+$('urlForm').addEventListener('animationend', () => $('urlForm').classList.remove('wrong'));
 $('urlInput').addEventListener('input', () => {
   showUrlError('');
   renderSheet();
@@ -307,13 +314,20 @@ $('urlInput').addEventListener('input', () => {
 $('urlForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const url = parseUrl($('urlInput').value);
-  if (!url) return showUrlError('URLの形を確認してください（例: example.com）');
+  if (!url) return showUrlError('URLが正しくありません');
+  const twin = findRegistered(view.items, url, sheet);
+  if (twin) return showUrlError('登録済みのURLです');
   setHome(sheet, url);
 });
+$('card').addEventListener('click', () => stage.classList.contains('duplicate') && openTab(view.twin.id));
 $('settingsButton').addEventListener('click', () => openSheet('settings'));
 $('sheetClose').addEventListener('click', closeSheet);
-$('doReset').addEventListener('click', () => reset(sheet));
-$('doSetHome').addEventListener('click', () => setHome(sheet));
+$('useCurrent').addEventListener('click', () => {
+  $('urlInput').value = tabUrl(view.tabs.get(sheet));
+  showUrlError('');
+  renderSheet();
+  $('urlInput').focus({ preventScroll: true });
+});
 $('doRemove').addEventListener('click', () => remove(sheet));
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !sheet) return;

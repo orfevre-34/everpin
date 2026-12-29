@@ -24,7 +24,7 @@
    下から出るお知らせの分だけ文書が高くなって、Chromeがスクロールバーの幅だけパネルを広げてしまう。 */
 html { width: 360px; height: 600px; overflow: hidden; }
 body { position: relative; width: 360px; height: 600px; margin: 0; overflow: clip; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif; user-select: none; }
-#app { height: 100%; display: flex; flex-direction: column; padding: 0 16px; }
+#app { height: 100%; display: flex; flex-direction: column; padding: 16px 16px 0; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -32,22 +32,21 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 .round { display: grid; place-items: center; border-radius: 50%; transition: background .09s; }
 .round:hover, .row:hover:not(:disabled, :has(:disabled)) { background: var(--soft); }
 
-header { flex: none; height: 52px; display: flex; align-items: center; justify-content: space-between; }
-h1 { margin: 0; font-size: 16px; }
-h2 { flex: none; margin: 14px 4px 8px; font-size: 13px; }
-#settingsButton { width: 40px; height: 40px; margin-right: -4px; }
+/* 画面には出さず、読み上げにだけ使う文字 */
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#settingsButton { position: absolute; right: 8px; top: 8px; width: 36px; height: 36px; color: var(--sub); }
+#settingsButton:hover { background: var(--surface); }
 
 /* ---- ピンを刺す場所 ---- */
-#stage { flex: none; position: relative; height: 196px; border-radius: 28px; background: var(--soft); }
+#stage { flex: none; position: relative; height: 172px; margin-bottom: 13px; border-radius: 28px; background: var(--soft); }
 #target { position: absolute; left: 18px; top: 46px; width: 208px; transition: transform .22s var(--move); }
-#card { height: 108px; border-radius: 22px; background: var(--surface); padding: 38px 14px 12px; display: flex; gap: 10px; box-shadow: 0 8px 20px var(--shadow); transition: box-shadow .2s; }
+#card { width: 100%; text-align: left; cursor: default; height: 108px; border-radius: 22px; background: var(--surface); padding: 38px 14px 12px; display: flex; gap: 10px; box-shadow: 0 8px 20px var(--shadow); transition: box-shadow .2s; }
 .favicon { flex: none; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: var(--bg); }
 .favicon img, .tile img { width: 24px; height: 24px; }
 .page { min-width: 0; }
 .page b, .page small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page b { font-size: 14px; }
 .page small { font-size: 12px; color: var(--sub); }
-#hint { position: absolute; left: 20px; right: 16px; bottom: 11px; margin: 0; font-weight: 600; }
 #wave { position: absolute; left: 82px; top: 20px; width: 80px; height: 80px; border-radius: 50%; border: 3px solid var(--accent); opacity: 0; pointer-events: none; }
 
 #pin { --x: 236px; --y: 62px; --dx: 0px; --dy: 0px; position: absolute; left: 0; top: 0; width: 88px; height: 88px; border-radius: 32px; touch-action: none; cursor: grab; transform: translate(calc(var(--x) + var(--dx)), calc(var(--y) + var(--dy))); transition: transform .2s var(--move); }
@@ -64,6 +63,16 @@ h2 { flex: none; margin: 14px 4px 8px; font-size: 13px; }
 #stage[data-phase="in"]:not(.dragging) #target { transform: rotate(-1.5deg); }
 #stage[data-phase="in"]:not(.dragging) #card { box-shadow: 0 2px 5px var(--shadow); }
 #stage.over[data-phase="out"] #card { box-shadow: 0 0 0 3px var(--accent); }
+/* 登録できないページでは、ピンを出さず、カードを薄くする。 */
+#stage.blocked #pin { visibility: hidden; }
+#stage.blocked #card { opacity: .5; }
+/* 同じページが別の固定タブで登録済みのとき。ピンは刺さった姿で見せ、カードを押すとその固定タブへ移る。 */
+#stage.duplicate #pin { opacity: 1; pointer-events: none; }
+#stage.duplicate #card { cursor: pointer; }
+#stage.duplicate #card:hover { box-shadow: 0 0 0 3px var(--accent); }
+#go { margin: 10px 0 0 auto; color: var(--accent); }
+#stage:not(.duplicate) #go { display: none; }
+.tile.twin .open .face { box-shadow: inset 0 0 0 3px var(--accent); }
 #stage.dragging #pin { cursor: grabbing; transition: none; }
 #stage.struck #card { animation: hit .28s ease-out .1s; }
 #stage.struck #wave { animation: wave .6s ease-out .1s; }
@@ -73,7 +82,8 @@ h2 { flex: none; margin: 14px 4px 8px; font-size: 13px; }
 #scroll { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 -16px 0 -8px; padding: 3px 0 16px 8px; scrollbar-width: thin; scrollbar-color: var(--needle) transparent; }
 /* 幅を固定し、スクロールバーが出入りしてもタイルが動かないようにする。 */
 #tiles { position: relative; width: 328px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 88px; grid-auto-flow: dense; gap: 8px; }
-#empty { margin: 4px; color: var(--sub); }
+#empty { display: grid; grid-template-columns: repeat(3, 104px); gap: 8px; }
+#empty i { height: 88px; border: 2px dashed var(--edge); border-radius: 22px; opacity: .45; }
 .tile { position: relative; border-radius: 22px; }
 .tile[data-tone="0"] { --tone: light-dark(#d6e9fd, #234567); }
 .tile[data-tone="1"] { --tone: light-dark(#cdf1e2, #1f5442); }
@@ -91,42 +101,53 @@ button:active > .face { transform: scale(.96); }
 .open { display: block; width: 100%; height: 100%; border-radius: 22px; }
 .open .face { height: 100%; padding: 12px; border-radius: 22px; background: var(--tone); display: flex; flex-direction: column; justify-content: space-between; text-align: left; }
 .open b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile.away b { padding-right: 84px; }
+.tile.away b { padding-right: 44px; }
 .menu { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; }
 .menu .icon { width: 18px; height: 18px; stroke-width: 3; }
 .back { position: absolute; right: 10px; bottom: 10px; border-radius: 17px; }
-.back .face { height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--accent); color: var(--on-accent); font-weight: 700; display: flex; align-items: center; gap: 5px; }
-.back .icon { width: 16px; height: 16px; }
+.back .face { width: 36px; height: 36px; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .tile:not(.away) .back { display: none; }
 
 /* ---- 下から出る操作と設定 ---- */
 #sheet { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; }
 #sheetClose { flex: 1; margin-bottom: -24px; background: rgb(10 40 30 / .32); cursor: default; }
 .panel { position: relative; padding: 18px 12px 14px; border-radius: 24px 24px 0 0; background: var(--surface); animation: up .24s var(--enter); }
-.panel h2 { margin: 0 12px 2px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel:focus { outline: none; }
-#urlForm { margin: 8px 12px 6px; }
-#urlForm label { display: block; margin-bottom: 4px; font-size: 12px; color: var(--sub); }
-.field { display: flex; gap: 8px; }
-#urlInput { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 14px; background: var(--bg); color: var(--text); font: inherit; user-select: text; }
-#urlInput[aria-invalid="true"] { border-color: var(--error); }
-#urlSave { flex: none; height: 40px; padding: 0 16px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
-#urlError { margin: 4px 0 0; font-size: 12px; color: var(--error); }
+.heading { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px 12px; }
+.heading h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#doRemove { flex: none; width: 40px; height: 40px; }
+#doRemove:hover { color: var(--error); }
+#urlForm { display: flex; gap: 8px; margin: 0 4px; }
+#urlForm.wrong { animation: shake .32s ease-in-out; }
+#urlInput { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 16px; background: var(--bg); color: var(--text); font: inherit; user-select: text; }
+#urlInput[aria-invalid="true"] { border-color: var(--error); box-shadow: 0 0 0 1px var(--error); }
+#urlSave { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+#urlError { margin: 4px 18px 0; font-size: 12px; color: var(--error); }
 #urlError:empty { display: none; }
+#useCurrent { margin-top: 6px; }
+#useCurrent img { width: 20px; height: 20px; }
+#useCurrent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); }
 .row { width: 100%; min-height: 44px; padding: 4px 12px; border-radius: 14px; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
-.row input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.row > span { flex: 1; }
+[role="switch"] { appearance: none; flex: none; width: 44px; height: 26px; margin: 0; padding: 3px; border-radius: 13px; background: var(--edge); cursor: pointer; transition: background .15s; }
+[role="switch"]::before { content: ""; display: block; width: 20px; height: 20px; border-radius: 10px; background: var(--surface); transition: transform .15s var(--move); }
+[role="switch"]:checked { background: var(--accent); }
+[role="switch"]:checked::before { transform: translateX(18px); }
 
-#toastArea { position: absolute; z-index: 30; left: 16px; right: 16px; bottom: 14px; pointer-events: none; }
-.toast { min-height: 44px; padding: 4px 6px 4px 16px; border-radius: 22px; background: light-dark(#17382d, #e9f3ee); color: light-dark(#ffffff, #14251e); display: flex; align-items: center; justify-content: space-between; gap: 8px; animation: up .24s var(--enter); }
-.toast button { pointer-events: auto; flex: none; height: 36px; padding: 0 12px; border-radius: 18px; font-weight: 700; color: light-dark(#8fe3c4, #0f6b50); }
+#toastArea { position: absolute; z-index: 30; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; pointer-events: none; }
+.toast { min-height: 44px; padding: 0 16px; border-radius: 22px; background: light-dark(#17382d, #e9f3ee); color: light-dark(#ffffff, #14251e); display: flex; align-items: center; gap: 10px; animation: up .24s var(--enter); }
+button.toast { pointer-events: auto; }
+button.toast:hover { background: light-dark(#235443, #ffffff); }
+.toast img { width: 20px; height: 20px; }
 
 @keyframes pop { from { transform: scale(.85); opacity: 0; } }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes hit { 35% { transform: translateY(5px) scale(.965); } }
 @keyframes wave { from { transform: scale(.4); opacity: .7; } }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 @keyframes fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
   .tile.fresh, .panel, .toast { animation: fade .12s; }
-  #stage.struck #card, #stage.struck #wave { animation: none; }
+  #stage.struck #card, #stage.struck #wave, #urlForm.wrong { animation: none; }
 }

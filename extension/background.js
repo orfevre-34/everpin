@@ -71,6 +71,12 @@ async function register(tab) {
   await syncOrder();
 }
 
+// 固定されたタブを登録する。同じページが登録済みなら二重に登録せず、固定を外して通常のタブに戻す。
+async function adopt(tab) {
+  if (findRegistered(await getItems(), tabUrl(tab))) await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
+  else await register(tab);
+}
+
 async function unregister(itemId) {
   await setItems((await getItems()).filter((i) => i.id !== itemId));
   const bind = await getBind();
@@ -190,7 +196,7 @@ async function reconcile({ startup = false, reset = false } = {}) {
   for (const tab of freeTabs()) {
     const url = tabUrl(tab);
     const copy = items.some((i) => [i.url, i.lastUrl, i.prevUrl].includes(url));
-    if (!copy) await register(tab);
+    if (!copy) await adopt(tab);
     else if (startup) await chrome.tabs.remove(tab.id).catch(() => {});
     else await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
   }
@@ -284,7 +290,7 @@ on(chrome.tabs.onUpdated, async (tabId, change) => {
     return;
   }
   // 固定した瞬間、または空のタブを固定した後に最初のページを開いた時点で登録する。
-  if (tab.pinned && ('pinned' in change || change.url)) await register(tab);
+  if (tab.pinned && ('pinned' in change || change.url)) await adopt(tab);
 });
 
 on(chrome.tabs.onCreated, async (created) => {
@@ -393,6 +399,7 @@ const actions = {
     const tab = await getTab(tabId);
     if (!tab || tab.incognito || !canRegister(tabUrl(tab))) throw new Error('このページは登録できません');
     if ((await getBind())[tabId]) return;
+    if (findRegistered(await getItems(), tabUrl(tab))) throw new Error('このページは、すでに留めてあります');
     await retry(() => chrome.tabs.update(tabId, { pinned: true }));
     await register(tab);
   },
@@ -427,6 +434,7 @@ const actions = {
     const current = tab ? tabUrl(tab) : '';
     const next = url ?? current;
     if (!canRegister(next)) throw new Error('このURLは登録できません');
+    if (findRegistered(await getItems(), next, itemId)) throw new Error('このURLは、すでに留めてあります');
     // 開いていないページの題名は分からないため、別のサイトに変えたときはホスト名を仮に使う。
     const site = (u) => new URL(u).host;
     let { title } = item;

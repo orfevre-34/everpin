@@ -20,4 +20,9 @@ function parseUrl(text) {
 }
 // 登録URLが別のURLへ転送されるサイトでは、転送先（landed）も登録URLと同じに扱う。
 const isHome = (item, url) => url === item.url || url === item.landed;
+// 登録済みかどうかの判定に使う形。? 以降と # 以降は無視し、それより前は完全一致とする（サブパスは別のページ）。
+const pageKey = (url) => url.replace(/[?#].*$/s, '');
+// urlと同じページをすでに登録している項目。exceptIdの項目は除く。
+const findRegistered = (items, url, exceptId) =>
+  items.find((i) => i.id !== exceptId && pageKey(i.url) === pageKey(url));
 const TONES = 6; // popup.css の data-tone の数

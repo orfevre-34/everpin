@@ -121,6 +121,23 @@ try {
   await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
   await sleep(800);
   eq('手動で登録URLに戻す', await pins(), 'a,b');
+  // 登録済みのページを別のタブで固定しても、二重に登録しない（? 以降と # 以降の違いは無視する）。
+  for (const p of ['b', 'b?x=1#y']) {
+    const id = await pin(p);
+    const pinned = await ev(async (i) => (await chrome.tabs.get(i)).pinned, id);
+    eq(`登録済みのページは二重に固定できない(${p})`, [pinned, await pins(), await items()], [false, 'a,b', 'a,b']);
+  }
+  const viaPanel = await ev(async (url) => {
+    const t = (await chrome.tabs.query({ pinned: false })).find((x) => x.url === url);
+    return actions.pin({ tabId: t.id }).then(() => '登録', () => '拒否');
+  }, `${base}b`);
+  eq('操作パネルからも二重に登録できない', [viaPanel, await items()], ['拒否', 'a,b']);
+  const sub = await pin('b/sub');
+  eq('サブパスは別のページとして登録できる', await items(), 'a,b,b/sub');
+  await ev((i) => chrome.tabs.update(i, { pinned: false }).then(() => 0), sub);
+  await sleep(500);
+  const ids = () => ev(async () => (await getItems()).map((i) => i.id));
+  const before = await ids();
   // ego liteで固定タブを閉じたときの動き: 隣のタブへ移り、固定タブが休止中のタブに差し替わる。
   for (const wasActive of [true, false]) {
     let t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
@@ -149,6 +166,7 @@ try {
     const left = await ev(async () => (await chrome.tabs.query({})).filter((x) => x.discarded || x.url.endsWith('/deep')).length);
     eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), await items(), t.active, left], ['a,b', 'a,b', wasActive, 0]);
   }
+  eq('重複するページを開いていても、中クリックで登録が外れない', await ids(), before);
   // 登録URLの編集と、別のURLへ転送される登録URL
   const second = async () => {
     const [, t] = await ev(() => chrome.tabs.query({ pinned: true }));
