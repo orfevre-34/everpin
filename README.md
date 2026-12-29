@@ -1,10 +1,19 @@
-# Everpin
+<p align="center">
+  <img src="docs/icon.png" width="96" alt="Everpinのアイコン。緑の角丸四角に白い画びょう">
+</p>
 
-固定タブに「登録URL」を持たせるChrome拡張機能です。固定タブを閉じても消えず、いつでも登録したページに戻せます。
+<h1 align="center">Everpin</h1>
 
-<p>
-  <img src="docs/panel.png" width="300" alt="Everpinのパネル。今見ているページのカードとピン、登録したページのタイルが並ぶ">
-  <img src="docs/icons.png" width="300" alt="タイルのアイコンを絵文字から選ぶ画面">
+<p align="center">固定タブに「登録URL」を持たせるChrome拡張機能です。<br>固定タブを閉じても消えず、いつでも登録したページに戻せます。</p>
+
+<p align="center">
+  <img src="docs/return.svg" width="640" alt="固定タブを中クリックすると、同じ位置で登録URLに戻る様子を表した図">
+</p>
+
+<p align="center">
+  <img src="docs/pin.gif" width="300" alt="パネルでピンをつまんでカードに刺すと、今見ているページが登録され、タイルに加わる">
+  &nbsp;
+  <img src="docs/icons.png" width="300" alt="タイルのアイコンを絵文字から選ぶ画面。サイトへの許可が必要なことを表示している">
 </p>
 
 ## できること
