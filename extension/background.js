@@ -2,7 +2,6 @@
 //
 // 保存データ
 //   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl, landed }]  並び順 = 固定タブの並び順
-//                   settings: { resetOnStartup, activateOnClose }
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
 //                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
@@ -37,7 +36,6 @@ function withTones(items) {
   });
 }
 const setItems = (items) => local.set({ items: withTones(items) });
-const getSettings = async () => ({ ...DEFAULTS, ...(await local.get('settings')).settings });
 const getBind = async () => (await session.get('bind')).bind ?? {};
 const setBind = (bind) => session.set({ bind });
 
@@ -238,9 +236,9 @@ function init() {
     const firstRun = !(await session.get('ready')).ready;
     if (firstRun) {
       await setItems(await getItems()); // 旧版の登録内容にも色を割り当てる
+      await local.remove('settings'); // 0.2.8までの設定
       await settle();
-      const { resetOnStartup } = await getSettings();
-      await reconcile({ startup: browserStarted, reset: browserStarted && resetOnStartup });
+      await reconcile({ startup: browserStarted, reset: browserStarted });
       const active = {};
       for (const t of await chrome.tabs.query({ active: true })) active[t.windowId] = t.id;
       await session.set({ ready: true, active });
@@ -322,9 +320,8 @@ on(chrome.tabs.onRemoved, async (tabId, info) => {
   }
   const item = (await getItems()).find((i) => i.id === itemId);
   if (!item || tooFrequent(itemId)) return;
-  const { activateOnClose } = await getSettings();
   try {
-    await openItem(item, info.windowId, wasActive && activateOnClose);
+    await openItem(item, info.windowId, wasActive);
   } catch {
     // ウィンドウ最後のタブだった場合は、ウィンドウごと消えている。
     await sleep(1000);
@@ -364,8 +361,7 @@ on(chrome.tabs.onReplaced, async (addedId, removedId) => {
 
   // 差し替わったタブを使い続けると、再生中の印（ピクチャー イン ピクチャーなど）がegoのタブ欄に残り、
   // サイトのアイコンが表示されない。新しいタブを開き、残ったタブは固定を外してから閉じる。
-  const { activateOnClose } = await getSettings();
-  await openItem(item, tab.windowId, wasActive && activateOnClose);
+  await openItem(item, tab.windowId, wasActive);
   const { [addedId]: _, ...rest } = await getBind();
   await setBind(rest);
   await retry(() => chrome.tabs.update(addedId, { pinned: false }));
@@ -377,8 +373,7 @@ on(chrome.windows.onCreated, async (win, duringStartup) => {
   if (duringStartup || win.type !== 'normal' || win.incognito) return;
   if ((await normalWindows()).length !== 1) return;
   await settle();
-  const { resetOnStartup } = await getSettings();
-  await reconcile({ startup: true, reset: resetOnStartup });
+  await reconcile({ startup: true, reset: true });
 });
 
 on(chrome.commands.onCommand, async (command) => {
@@ -447,9 +442,6 @@ const actions = {
     const { tab } = await find(itemId);
     await unregister(itemId);
     if (tab) await retry(() => chrome.tabs.update(tab.id, { pinned: false }));
-  },
-  async settings({ patch }) {
-    await local.set({ settings: { ...(await getSettings()), ...patch } });
   },
 };
 

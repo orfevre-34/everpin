@@ -7,14 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const EXT = path.resolve(import.meta.dirname, '../extension');
+const SOURCE = process.env.EVERPIN_DIR ?? path.resolve(import.meta.dirname, '../extension'); // 確かめる版
+const FROM = process.env.EVERPIN_FROM ?? SOURCE; // 更新前の版。別の版からの更新を確かめるときに指定する
 const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => p && fs.existsSync(p));
 let failed = 0;
 const eq = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) failed++;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`}`);
+  console.log(`${Math.round(performance.now() / 1000)}s ${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`}`);
 };
 
 const web = http.createServer((q, r) => {
@@ -25,6 +26,8 @@ const web = http.createServer((q, r) => {
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${web.address().port}/`;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'everpin-test-'));
+const EXT = `${dir}/everpin`;
+fs.cpSync(FROM, EXT, { recursive: true });
 fs.mkdirSync(`${dir}/Default`);
 fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({
   session: { restore_on_startup: 1 },
@@ -35,7 +38,7 @@ setTimeout(() => {
   console.error('時間切れ');
   spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
   process.exit(1);
-}, 60000).unref();
+}, 90000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
@@ -56,39 +59,54 @@ async function launch() {
     waiting.delete(m.id);
     m.error ? w[1](Error(m.error.message)) : w[0](m.result);
   };
-  send = (method, params = {}, sessionId) => new Promise((r, j) => {
+  send = (method, params = {}, sessionId, limit = 15000) => new Promise((r, j) => {
     waiting.set(++n, [r, j]);
     ws.send(JSON.stringify({ id: n, method, params, sessionId }));
-    setTimeout(() => j(Error(`timeout ${method}`)), 15000).unref();
+    setTimeout(() => j(Error(`timeout ${method}`)), limit).unref();
   });
+  await sleep(1500); // タブの復元が終わる前に読み込むと、復元と重なって結果が安定しない
   extId = (await send('Extensions.loadUnpacked', { path: EXT })).id;
-  await sleep(3000); // 起動途中のワーカーに接続すると、応答しなくなることがある
-  for (let i = 0; i < 60; i++) {
-    if (await ev(async () => (await chrome.storage.session.get('ready')).ready).catch(() => false)) return;
-    await sleep(250);
-  }
-  throw Error('Everpin did not become ready');
+  await ready();
 }
-// 休止中のワーカーは、拡張機能のページからメッセージを送って起こす。
-async function wake() {
+async function ready() {
+  // 起動途中のワーカーに接続すると応答しなくなることがあるため、準備ができたかどうかは拡張機能のページから確かめる。
+  await sleep(3000);
+  const ok = await inPage(async () => {
+    for (let i = 0; i < 80; i++) {
+      if ((await chrome.storage.session.get('ready')).ready) return true;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  });
+  if (!ok) throw Error('Everpin did not become ready');
+}
+async function inPage(fn) {
   const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html`, background: true });
   await sleep(500);
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  await send('Runtime.evaluate', { expression: "chrome.runtime.sendMessage({ type: 'settings', patch: {} })", awaitPromise: true }, sessionId);
+  const r = await send('Runtime.evaluate', { expression: `(${fn})()`, awaitPromise: true, returnByValue: true }, sessionId, 25000);
   await send('Target.closeTarget', { targetId });
+  return r.result.value;
 }
-async function ev(fn, arg) {
+// 休止中のワーカーは、拡張機能のページからメッセージを送って起こす。
+const wake = () => inPage(() => chrome.runtime.sendMessage({ type: 'reset' }));
+async function ev(fn, arg, tries = 10) {
   const worker = async () => (await send('Target.getTargets')).targetInfos
     .find((t) => t.type === 'service_worker' && t.url.includes(extId));
   let sw = await worker();
-  if (!sw) {
+  for (let i = 0; i < 5 && !sw; i++) {
     await wake();
+    await sleep(300);
     sw = await worker();
   }
   if (!sw) throw Error('no service worker');
   const { sessionId } = await send('Target.attachToTarget', { targetId: sw.targetId, flatten: true });
   const r = await send('Runtime.evaluate', { expression: `(${fn})(${JSON.stringify(arg)})`, awaitPromise: true, returnByValue: true }, sessionId);
-  if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description);
+  const error = r.exceptionDetails?.exception?.description;
+  if (tries && /chrome is not defined/.test(error)) { // 起動途中のワーカーに接続した。まだ何も実行されていない
+    await sleep(300);
+    return ev(fn, arg, tries - 1);
+  }
+  if (r.exceptionDetails) throw Error(error);
   return r.result.value;
 }
 async function quit() {
@@ -116,7 +134,17 @@ try {
   await nav(b, 'b/deep');
   await ev((i) => chrome.tabs.remove(i), b);
   await sleep(1500);
-  eq('閉じると同じ位置に登録URLで開き直す', await pins(), 'a,b');
+  const shown = async () => (await ev(() => chrome.tabs.query({ pinned: true }))).findIndex((t) => t.active);
+  eq('閉じると同じ位置に登録URLで開き直し、表示を続ける', [await pins(), await shown()], ['a,b', 1]);
+  // 0.2.8までの設定をどちらもオフにした状態から更新する。拡張機能の画面の更新ボタンと同じく、読み込み直す。
+  await ev(() => chrome.storage.local.set({ settings: { resetOnStartup: false, activateOnClose: false } }));
+  const saved = await ev(() => getItems());
+  fs.cpSync(SOURCE, EXT, { recursive: true });
+  await ev(() => { setTimeout(() => chrome.runtime.reload(), 100); });
+  await ready();
+  eq('更新しても登録と固定タブが残り、以前の設定は消える',
+    [await ev(() => getItems()), await pins(), await ev(() => chrome.storage.local.get('settings')), await ev(() => chrome.runtime.getManifest().version)],
+    [saved, 'a,b', {}, JSON.parse(fs.readFileSync(`${SOURCE}/manifest.json`, 'utf8')).version]);
   await nav(a, 'a/deep');
   await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
   await sleep(800);
@@ -202,8 +230,13 @@ try {
   await sleep(2500);
   await quit();
   await launch();
-  await sleep(1500);
+  for (let i = 0; i < 20 && (await pins()) !== 'a,b'; i++) await sleep(500); // 照合は、起動からしばらく後に行われる
   eq('再起動後も固定タブと登録が残る', [await pins(), await items()], ['a,b', 'a,b']);
+  // この環境では起動のたびに拡張機能を読み込み直し、onStartupは届かない。起動時の照合は直接呼んで確かめる。
+  await nav((await ev(() => chrome.tabs.query({ pinned: true })))[0].id, 'a/deep');
+  await ev(() => enqueue(() => reconcile({ startup: true, reset: true })));
+  await sleep(800);
+  eq('起動時の照合で登録URLに戻す', [await pins(), await items()], ['a,b', 'a,b']);
   await ev(async () => { const [t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.update(t.id, { pinned: false }); });
   await sleep(700);
   eq('固定を外すと登録も外れる', await items(), 'b');

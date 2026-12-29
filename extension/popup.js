@@ -8,12 +8,12 @@ const shortUrl = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/,
 
 // ---- 状態 ----
 let view = { items: [], tabs: new Map(), now: null, nowItem: null, twin: null };
-let sheet = null; // null | 'settings' | 登録項目のid
+let sheet = null; // null | 登録項目のid
 let busy = false; // ピンの動きの途中は、描き直しを終わりまで待つ
 
 async function load() {
-  const [{ items = [], settings }, { bind = {} }, pinned, [now]] = await Promise.all([
-    chrome.storage.local.get(['items', 'settings']),
+  const [{ items = [] }, { bind = {} }, pinned, [now]] = await Promise.all([
+    chrome.storage.local.get('items'),
     chrome.storage.session.get('bind'),
     chrome.tabs.query({ pinned: true }),
     chrome.tabs.query({ active: true, currentWindow: true }),
@@ -22,7 +22,7 @@ async function load() {
   const nowItem = items.find((i) => i.id === bind[now?.id]) ?? null;
   // 今のタブとは別の固定タブで、同じページが登録済みなら、その項目。
   const twin = now && !nowItem ? findRegistered(items, tabUrl(now)) ?? null : null;
-  view = { items, tabs, now, nowItem, twin, settings: { ...DEFAULTS, ...settings } };
+  view = { items, tabs, now, nowItem, twin };
 }
 const isAway = (item) => {
   const tab = view.tabs.get(item.id);
@@ -125,12 +125,9 @@ function renderNow() {
 
 function renderSheet() {
   const item = view.items.find((i) => i.id === sheet);
-  if (sheet && sheet !== 'settings' && !item) return closeSheet();
+  if (sheet && !item) return closeSheet();
   $('sheet').hidden = !sheet;
   $('app').inert = !!sheet;
-  $('itemSheet').hidden = !item;
-  $('settingsSheet').hidden = sheet !== 'settings';
-  attr($('sheet').querySelector('.panel'), 'aria-labelledby', item ? 'sheetTitle' : 'settingsTitle');
   if (item) {
     set($('sheetTitle'), 'textContent', item.title);
     // 入力の途中で描き直しが来ても、書きかけの文字は残す。
@@ -150,7 +147,6 @@ function renderSheet() {
       attr($('useCurrent'), 'aria-label', `今のURLを入力: ${url}`);
     }
   }
-  for (const key of Object.keys(DEFAULTS)) $(key).checked = view.settings[key];
 }
 
 async function render() {
@@ -284,7 +280,7 @@ pin.addEventListener('pointercancel', endDrag);
 // つまんで動かした後に届くclickは無視する。キーボード操作（detailが0）は常に受け付ける。
 pin.addEventListener('click', (e) => { if (!moved || !e.detail) toggle(); });
 
-// ---- 下から出る操作と設定 ----
+// ---- 下から出る操作 ----
 let returnFocus = null;
 function openSheet(which) {
   returnFocus = document.activeElement;
@@ -320,7 +316,6 @@ $('urlForm').addEventListener('submit', (e) => {
   setHome(sheet, url);
 });
 $('card').addEventListener('click', () => stage.classList.contains('duplicate') && openTab(view.twin.id));
-$('settingsButton').addEventListener('click', () => openSheet('settings'));
 $('sheetClose').addEventListener('click', closeSheet);
 $('useCurrent').addEventListener('click', () => {
   $('urlInput').value = tabUrl(view.tabs.get(sheet));
@@ -334,9 +329,6 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   closeSheet();
 });
-for (const key of Object.keys(DEFAULTS)) {
-  $(key).addEventListener('change', (e) => send({ type: 'settings', patch: { [key]: e.target.checked } }));
-}
 
 // ---- 起動 ----
 chrome.storage.onChanged.addListener(refresh);
