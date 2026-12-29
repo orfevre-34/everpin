@@ -1,14 +1,15 @@
-const {H,sleep}=require('./h');(async()=>{const h=new H(5);await h.setup();await h.launch();await h.ready();
-await h.pin('mail');const b=await h.pin('calendar');await h.pin('a-very-long-path-name-for-checking-ellipsis-in-the-list/index.html');
-const p=await h.b.contexts()[0].newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>m.type()==='error'&&errs.push(m.text()));
-await p.setViewportSize({width:360,height:420});await p.goto(`chrome-extension://${h.id}/popup.html`);await sleep(500);
-await h.nav(b,'calendar/day');await sleep(500);
-await p.screenshot({path:'/tmp/pop.png'});await p.emulateMedia({colorScheme:'dark'});await p.screenshot({path:'/tmp/popd.png'});
-const li=p.locator('li').nth(1);h.eq('buttons enabled when away',await li.getByText('登録URLに戻す').isEnabled(),true);
-await li.getByText('登録URLに戻す').click();await sleep(1000);h.eq('reset',(await h.tabs())[1].u,'calendar');
-await h.nav(b,'calendar/week');await sleep(400);await li.getByText('今のURLを登録').click();await sleep(500);
-h.eq('setHome',(await h.items()).split(' ')[1],'calendar/week');
-await p.locator('li').nth(0).getByText('登録を外す').click();await sleep(700);h.eq('remove',(await h.tabs()).filter(t=>t.p).length,2);h.eq('list',await p.locator('li').count(),2);
-await p.locator('#resetOnStartup').uncheck();await sleep(300);h.eq('setting saved',await h.ev(async()=>(await getSettings()).resetOnStartup),false);
-await p.locator('.open').nth(0).click();await sleep(600);h.eq('open activates same tab',(await h.tabs()).find(t=>t.id===b).a,true);
-h.eq('no page errors',errs,[]);await h.done()})().catch(e=>{console.error(e);process.exit(1)})
+const {P,sleep}=require('./pop');(async()=>{const h=new P(5);await h.setup();await h.launch();await h.ready();
+await h.pin('mail');await h.pin('cal');const t=await h.ev(u=>chrome.tabs.create({url:u}).then(t=>t.id),h.u('coffee'));await sleep(900);
+await h.open();h.eq('popup size',h.g.slice(2),[360,600]);
+await h.drag('#pin','#card',null,async()=>{h.eq('card reacts while over',(await h.st()).cls,'over');h.shot('/tmp/p1.png')});await sleep(150);h.shot('/tmp/p2.png');await sleep(1300);h.shot('/tmp/p3.png');
+let s=await h.st();h.eq('drag pins',[s.phase,s.tiles,s.toast],['in','mail cal coffee','']);h.eq('tab pinned and registered',[await h.items(),(await h.tabs()).find(x=>x.id===t).p],['mail cal coffee',true]);
+await h.drag('#pin',null,[20,30],null);await sleep(500);h.eq('drop on card keeps',(await h.st()).phase,'in');
+await h.drag('#pin',null,[150,60]);await sleep(900);s=await h.st();h.eq('drag out unpins',[s.phase,s.tiles,s.undo,s.toast],['out','mail cal',true,'']);h.eq('tab is normal',(await h.tabs()).find(x=>x.id===t).p,false);
+await h.click('button.toast');await sleep(900);s=await h.st();h.eq('undo',[s.phase,s.tiles,await h.items(),(await h.tabs()).find(x=>x.id===t).p],['in','mail cal coffee','mail cal coffee',true]);
+await h.click('#pin');await sleep(900);h.eq('click unpins',(await h.st()).phase,'out');
+await h.click('#pin');await sleep(1200);h.eq('click pins',[(await h.st()).phase,await h.items()],['in','mail cal coffee']);
+await h.drag('#pin',null,[150,60]);await sleep(900);await h.drag('#pin',null,[-30,-60]);await sleep(500);h.eq('dropped off card: nothing',[(await h.st()).phase,await h.items()],['out','mail cal']);
+await h.pe(`$('pin').focus()`);h.x('key space');await sleep(1200);h.eq('keyboard pins',(await h.st()).phase,'in');
+h.ws.close();h.x('key Escape');await sleep(500);h.eq('escape closes popup',await h.isOpen(),false);
+await h.ev(()=>chrome.tabs.create({}));await sleep(900);await h.open();s=await h.st();h.eq('new tab page not pinnable',[s.phase,s.cls],['out','blocked']);h.shot('/tmp/p4.png');
+h.eq('no errors',h.errs,[]);await h.done()})().catch(e=>{console.error(e);process.exit(1)})

@@ -1,0 +1,5 @@
+const {P,sleep}=require('./pop');const fs=require('fs');(async()=>{const h=new P(+process.argv[2]);const tag=process.argv[3];await h.setup();
+h.srv.removeAllListeners('request');h.srv.on('request',(q,r)=>{r.setHeader('content-type','text/html;charset=utf-8');const n={mail:'メール',cal:'カレンダー',note:'メモ',coffee:'コーヒーの淹れ方'}[q.url.slice(1).split('/')[0]]||q.url;r.end(`<title>${n}</title>`)});
+await h.launch();await h.ready();const ids=[];for(const p of ['mail','cal','note'])ids.push(await h.pin(p));await h.nav(ids[1],'cal/week');const n=await h.ev(u=>chrome.tabs.create({url:u}).then(t=>t.id),h.u('coffee'));await sleep(8000);await h.open();
+const s=async k=>{h.x('mousemove 1300 880');await sleep(700);const r=await h.c('Page.captureScreenshot',{format:'png'});fs.writeFileSync(`/tmp/sh_${tag}_${k}.png`,Buffer.from(r.result.data,'base64'))};
+await s(1);await h.nav(n,'mail');await s(2);await h.click('.tile:nth-child(2) .menu');await s(3);await h.done()})().catch(e=>{console.error(e);process.exit(1)})

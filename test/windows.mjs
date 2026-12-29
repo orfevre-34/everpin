@@ -38,7 +38,7 @@ setTimeout(() => {
   console.error('時間切れ');
   spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
   process.exit(1);
-}, 115000).unref();
+}, 140000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
@@ -187,11 +187,30 @@ try {
   eq('届いた項目が未表示でも、閉じたタブは登録URLで戻る', [await items(), await pins()], ['a,b,c', 'a,b']);
   await ev(async () => {
     const { o } = await chrome.storage.sync.get('o');
-    await chrome.storage.sync.remove('i:other');
-    await chrome.storage.sync.set({ o: o.filter((id) => id !== 'other') });
+    await chrome.storage.sync.set({ 'i:other': { gone: Date.now() }, o: o.filter((id) => id !== 'other') });
   });
   await sleep(2500);
   eq('ほかの端末で外した項目は、手元からも外れる', [await items(), await pins(), await inCloud()], ['a,b', 'a,b', 'a,b']);
+  // 並び順だけが先に届き、項目がまだ届いていない状態
+  await ev(async () => {
+    const all = await chrome.storage.sync.get(null);
+    await chrome.storage.sync.remove(Object.keys(all).filter((k) => k !== 'o'));
+  });
+  await sleep(2500);
+  eq('並び順だけが届いていても、登録は外れない', [await items(), await pins()], ['a,b', 'a,b']);
+  // 届いた項目と同じページを手動で固定した後に閉じる
+  await ev(async (url) => {
+    const { o } = await chrome.storage.sync.get('o');
+    await chrome.storage.sync.set({ 'i:mine': { url, title: 'D', tone: 3 }, o: [...o, 'mine'] });
+  }, `${base}d`);
+  await sleep(2500);
+  const d = await pin('d');
+  await ev((i) => chrome.tabs.remove(i), d);
+  await sleep(1500);
+  eq('届いた項目を手動で固定すると、その項目のタブになり、閉じても戻る', [await items(), await pins(), await ev(async () => (await chrome.storage.session.get('waiting')).waiting.includes('mine'))], ['a,b,d', 'a,b,d', false]);
+  await ev(async () => { const [, , t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.update(t.id, { pinned: false }); });
+  await sleep(2500);
+  eq('固定を解除すると、同期データに消した印が付く', [await items(), await ev(async () => typeof (await chrome.storage.sync.get('i:mine'))['i:mine']?.gone)], ['a,b', 'number']);
   await nav(a, 'a/deep');
   await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
   await sleep(800);

@@ -10,6 +10,8 @@ async function allow() {
   const ok = (await chrome.permissions.contains({ origins })) || (await chrome.permissions.request({ origins }).catch(() => false));
   if (ok) return setTimeout(() => window.close(), 500);
   $('lock').hidden = false;
+  $('accessNote').textContent = accessNote(item);
+  $('accessNote').hidden = false;
   $('drop').setAttribute('aria-label', 'このサイトでアイコンを変えることを許可する');
 }
 async function take(file) {

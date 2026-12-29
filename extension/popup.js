@@ -55,7 +55,7 @@ function makeTile(id) {
   const el = $('tileTemplate').content.firstElementChild.cloneNode(true);
   el.querySelector('.open').addEventListener('click', () => openTab(id));
   el.querySelector('.menu').addEventListener('click', () => openSheet(id));
-  el.querySelector('.allow').addEventListener('click', () => allowIcon(view.items.find((i) => i.id === id)));
+  el.querySelector('.allow').addEventListener('click', () => openSheet(id));
   el.querySelector('.back').addEventListener('click', () => reset(id));
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); openSheet(id); });
   if (!firstRender) el.classList.add('fresh');
@@ -113,7 +113,7 @@ function renderTiles() {
     attr(el.querySelector('.open'), 'title', item.url);
     attr(el.querySelector('.open'), 'aria-label', `${item.title}のタブを表示`);
     attr(el.querySelector('.menu'), 'aria-label', `${item.title}の操作`);
-    attr(el.querySelector('.allow'), 'aria-label', `${item.title}のアイコンを変えることを許可する`);
+    attr(el.querySelector('.allow'), 'aria-label', `${item.title}のアイコンに必要な許可を見る`);
     attr(el.querySelector('.back'), 'aria-label', `${item.title}を登録URLに戻す`);
   });
   $('empty').hidden = items.length > 0;
@@ -155,6 +155,8 @@ function renderSheet() {
     attr($('iconButton').querySelector('img'), 'src', iconOf(item));
     attr($('iconButton'), 'aria-expanded', String(picking));
     $('iconButton').disabled = !iconSites(item).length;
+    $('iconAccess').hidden = !picking && !view.locked.has(item.id);
+    set($('accessNote'), 'textContent', accessNote(item));
     $('iconAllow').hidden = !view.locked.has(item.id);
     $('iconReset').hidden = !view.icons[item.id];
     $('iconPicker').hidden = !picking;
@@ -223,13 +225,12 @@ async function reset(itemId) {
 }
 async function setHome(itemId, url) {
   const before = view.items.find((i) => i.id === itemId);
+  const allowed = !view.locked.has(itemId);
   const icon = view.icons[itemId];
-  // 許可はクリックの直後にしか求められないため、保存を待たずに求める。
-  if (icon) allowIcon({ url });
   closeSheet();
   if (!(await send({ type: 'setHome', itemId, url })) || before?.url === url) return;
   offerUndo(before, icon, '登録URLの変更を取り消す', () => {
-    if (icon) allowIcon(before);
+    if (icon && allowed) allowIcon(before); // 一度許可したサイトなので、通常は確認の画面なしで許可が戻る
     send({ type: 'setHome', itemId, url: before.url, title: before.title });
   });
 }
@@ -240,6 +241,7 @@ async function remove(itemId) {
   if (!item) return;
   const tab = view.tabs.get(itemId);
   const icon = view.icons[itemId];
+  const allowed = !view.locked.has(itemId);
   closeSheet();
   // 応答を待たずにピンを抜く。待つと、手を離したピンが一度カードへ戻ってしまう。
   if (view.nowItem?.id === itemId) {
@@ -252,7 +254,7 @@ async function remove(itemId) {
   if (!ok) return;
   const { id: windowId } = await chrome.windows.getCurrent();
   offerUndo(item, icon, '登録を元に戻す', () => {
-    if (icon) allowIcon(item); // 一度許可したサイトなので、通常は確認の画面なしで許可が戻る
+    if (icon && allowed) allowIcon(item);
     send({ type: 'restore', item, icon, position, tabId: tab?.id, windowId });
   });
 }

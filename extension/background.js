@@ -39,7 +39,11 @@ function withTones(items) {
 }
 const setItems = (items) => local.set({ items: withTones(items) });
 const getBind = async () => (await session.get('bind')).bind ?? {};
-const setBind = (bind) => session.set({ bind });
+// タブが決まった項目は、もう「まだ開いていない項目」ではない。
+async function setBind(bind) {
+  const bound = Object.values(bind);
+  await session.set({ bind, waiting: (await getWaiting()).filter((id) => !bound.includes(id)) });
+}
 
 // ---- タブの補助 ----
 const getTab = (id) => chrome.tabs.get(id).catch(() => null);
@@ -246,7 +250,6 @@ async function reconcile({ startup = false, reset = false } = {}) {
   if (!windows.length) return;
   const target = windows.find((w) => w.focused) ?? windows[0];
   const later = startup ? [] : await getWaiting();
-  await setWaiting(later.filter((id) => missing().some((i) => i.id === id)));
   for (const item of missing()) {
     if (later.includes(item.id)) continue;
     if (tooFrequent(item.id)) continue;
@@ -465,10 +468,7 @@ const actions = {
   async open({ itemId, windowId }) {
     const { item, tab } = await find(itemId);
     if (!item) return;
-    if (!tab) {
-      await setWaiting((await getWaiting()).filter((id) => id !== itemId));
-      return void (await openItem(item, windowId, true));
-    }
+    if (!tab) return void (await openItem(item, windowId, true));
     await chrome.tabs.update(tab.id, { active: true });
     await chrome.windows.update(tab.windowId, { focused: true });
   },

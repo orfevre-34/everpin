@@ -1,6 +1,8 @@
-const { chromium } = require('/opt/node-tools/node_modules/playwright');
+const { chromium } = require('playwright');
 const { spawn, execSync } = require('child_process');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+// 既定ではリポジトリの extension/ と、playwrightのChromiumを使う。環境変数 EXT と CHROME で差し替えられる。
+const EXT = path.resolve(process.env.EXT || path.join(__dirname, '../../extension'));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 class H {
   constructor(n){ this.n=n; this.disp=':'+(100+n); this.port=9400+n; this.web=8400+n; this.dir=fs.mkdtempSync(path.join(os.tmpdir(),'hp-')); this.fail=0; }
@@ -15,11 +17,11 @@ class H {
   keep(){ const f=this.dir+'/Default/Preferences'; if(!this.loaded)return; const p=JSON.parse(fs.readFileSync(f)); for(const e of Object.values(p.extensions.settings)) if(e.location===4) e.creation_flags&=~0x8000; fs.writeFileSync(f,JSON.stringify(p)); }
   async launch(...extra){
     this.keep();
-    this.chrome=spawn('google-chrome',[`--user-data-dir=${this.dir}`,`--remote-debugging-port=${this.port}`,'--enable-unsafe-extension-debugging','--no-first-run','--no-default-browser-check','--window-position=0,0','--window-size=1200,800','--password-store=basic','--disable-search-engine-choice-screen',...extra],{env:{...process.env,DISPLAY:this.disp},stdio:'ignore'});
+    this.chrome=spawn(process.env.CHROME||chromium.executablePath(),[`--user-data-dir=${this.dir}`,`--remote-debugging-port=${this.port}`,'--enable-unsafe-extension-debugging','--no-first-run','--no-default-browser-check','--window-position=0,0','--window-size=1200,800','--password-store=basic','--disable-search-engine-choice-screen',...extra],{env:{...process.env,DISPLAY:this.disp},stdio:'ignore'});
     this.exited=new Promise(r=>this.chrome.on('exit',r));
     for(let i=0;i<40;i++){try{this.b=await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`);break}catch{await sleep(250)}}
     this.cdp=await this.b.newBrowserCDPSession();
-    if(!this.loaded){await this.cdp.send('Extensions.loadUnpacked',{path:process.env.HOME+'/ext/everpin'});this.loaded=1}
+    if(!this.loaded){await this.cdp.send('Extensions.loadUnpacked',{path:EXT});this.loaded=1}
     await this.sw(); 
   }
   async sw(){ for(let i=0;i<40;i++){let s; for(const c of this.b.contexts()[0].serviceWorkers()) if((await c.evaluate(()=>chrome.runtime?.getManifest?.().permissions?.includes('favicon')&&!!chrome.storage).catch(()=>0))&&await c.evaluate(()=>typeof reconcile==='function').catch(()=>0)) s=c; if(s){this.w=s; this.id=new URL(s.url()).host; return s} await sleep(250)} throw Error('no sw') }
@@ -36,4 +38,4 @@ class H {
   async quit(){ await this.cdp.send('Browser.close').catch(()=>{}); await Promise.race([this.exited,sleep(8000)]); await sleep(300) }
   async done(){ await this.quit().catch(()=>{}); this.kids.forEach(k=>k.kill()); this.srv.close(); console.log(this.fail?`${this.fail} failed`:'all passed'); process.exit(this.fail?1:0) }
 }
-module.exports={H,sleep};
+module.exports={H,sleep,EXT};

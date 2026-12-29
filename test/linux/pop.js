@@ -1,0 +1,13 @@
+// 本物のポップアップを開き、xdotoolの実マウスで操作する
+const {H,sleep}=require('./h');
+class P extends H{
+  async open(){ await this.ev(()=>chrome.action.openPopup()); for(let i=0;i<20;i++){ await sleep(150); const t=(await this.cdp.send('Target.getTargets')).targetInfos.find(t=>t.url.endsWith('/popup.html')); if(t){ this.ws=new WebSocket(`ws://127.0.0.1:${this.port}/devtools/page/${t.targetId}`); await new Promise(r=>this.ws.onopen=r); this.n2=0;this.wait={};this.ws.onclose=()=>{for(const f of Object.values(this.wait))f({result:{exceptionDetails:"popup closed"}})};this.errs??=[];this.ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id)this.wait[d.id]?.(d);if(d.method==='Runtime.exceptionThrown')this.errs.push(JSON.stringify(d.params).slice(0,400));if(d.method==='Runtime.consoleAPICalled'&&d.params.type==='error')this.errs.push('console')}; await this.c('Runtime.enable'); await sleep(500); const g=await this.pe('[screenX,screenY,innerWidth,innerHeight]'); this.g=g; return; } } throw Error('popup did not open') }
+  c(method,params={}){const id=++this.n2;return new Promise(r=>{this.wait[id]=r;this.ws.send(JSON.stringify({id,method,params}))})}
+  async pe(e){const r=await this.c('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});if(r.result.exceptionDetails)throw Error(JSON.stringify(r.result.exceptionDetails).slice(0,300));return r.result.result.value}
+  async isOpen(){return (await this.cdp.send('Target.getTargets')).targetInfos.some(t=>t.url.endsWith('/popup.html'))}
+  async at(sel,fx=.5,fy=.5){this.g=await this.pe('[screenX,screenY,innerWidth,innerHeight]');const r=await this.pe(`(()=>{const b=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return[b.x,b.y,b.width,b.height]})()`);return [Math.round(this.g[0]+r[0]+r[2]*fx),Math.round(this.g[1]+r[1]+r[3]*fy)]}
+  async click(sel,fx,fy){for(;;){const p=(await this.at(sel,fx,fy)).join(' ');this.x(`mousemove ${p}`);await sleep(120);/* ツールバーの変化でポップアップごと動いたら狙い直す */if((await this.at(sel,fx,fy)).join(' ')===p)return this.x('click 1')}}
+  async drag(sel,to,off,mid){off??=[0,0];const a=await this.at(sel),b=[a[0]+off[0],a[1]+off[1]];if(to){const t=await this.at(to);b[0]=t[0];b[1]=t[1]}this.x(`mousemove ${a.join(' ')} mousedown 1`);for(let i=1;i<=6;i++){this.x(`mousemove ${Math.round(a[0]+(b[0]-a[0])*i/6)} ${Math.round(a[1]+(b[1]-a[1])*i/6)}`);await sleep(25)}if(mid)await mid();this.x('mouseup 1')}
+  st(){return this.pe(`({phase:stage.dataset.phase,cls:['duplicate','blocked','over'].filter(c=>stage.classList.contains(c)).join(),tiles:[...document.querySelectorAll('.tile b')].map(b=>b.textContent.replace('P /','')+(b.closest('.away')?'~':'')).join(' '),undo:!!document.querySelector('button.toast'),toast:$('toastArea').textContent})`)}
+}
+module.exports={P,sleep};

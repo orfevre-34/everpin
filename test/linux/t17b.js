@@ -1,0 +1,36 @@
+module.exports=async(h,sleep)=>{const {fav,perms,pinned,favs}=h;const fs=require('fs');
+const menu=async n=>{if(!await h.isOpen())await h.open();await h.pe('picking=false;closeSheet()');await h.click(`.tile:nth-child(${n}) .menu`);await sleep(400)};
+const pick=async(n,e)=>{await menu(n);await h.click('#iconButton');await sleep(500);await h.click(`#emoji button[value="${e}"]`);await sleep(1200)};
+h.x('key space');await sleep(1500);h.shot('/tmp/j1.png');
+h.eq('allowed: applied under strict CSP',[await perms(),(await favs()).split(' ')[0]],[['http://127.0.0.1/*'],'csp=custom']);
+await pick(2,'🎵');h.eq('second item on same site: no prompt',await h.isOpen(),true);h.shot('/tmp/j2.png');
+await pick(3,'🏠');await sleep(500);h.eq('all applied',await favs(),'csp=custom busy=custom nolink=custom');
+let bad=0;const b=(await pinned())[1].id;for(let i=0;i<60;i++){if(await fav(b)!=='custom')bad++;await sleep(50)}h.eq('site rewriting its icon every 100ms: never shown in 3s',bad,0);
+h.x('key Escape');h.x('key Escape');await sleep(300);h.shot('/tmp/j3.png');
+h.eq('other tab on the same site untouched',await h.ev(async()=>(await chrome.tabs.query({pinned:false})).filter(t=>t.favIconUrl?.startsWith('data')).length),0);
+await h.nav(b,'csp/deep');await sleep(500);h.eq('kept on another page',await fav(b),'custom');
+const at=async n=>{const p=(await h.tabs()).filter(t=>t.p);await h.ev(id=>chrome.tabs.update(id,{active:true}),p[n].id);await sleep(400);h.x('mousemove 300 500 click 1');await sleep(300);h.x('key ctrl+w');await sleep(300);h.x('key ctrl+w');await sleep(2000)};
+await at(1);h.eq('after close and recreate',await favs(),'csp=custom busy=custom nolink=custom');
+await h.nav((await pinned())[0].id,'csp/2');await h.ev(id=>chrome.tabs.update(id,{active:true}),(await pinned())[0].id);await sleep(300);h.x('key alt+shift+h');await sleep(1500);h.eq('after reset to home',(await favs()).split(' ')[0],'csp=custom');
+await sleep(3000);await h.quit();await h.launch();await h.ready();await sleep(2500);
+h.eq('after restart',await favs(),'csp=custom busy=custom nolink=custom');h.shot('/tmp/j4.png');
+await h.ev(u=>chrome.tabs.create({url:u}),h.u('x'));await sleep(800);
+await menu(1);await h.click('#doRemove');await sleep(900);
+h.eq('unregister: original icon back',[(await h.items()),await h.ev(async()=>(await chrome.tabs.query({pinned:false})).filter(t=>t.favIconUrl?.startsWith('data')).length)],['busy nolink',0]);h.shot('/tmp/j5.png');
+await h.click('button.toast');await sleep(1200);h.eq('undo brings icon back',[await h.items(),(await favs()).split(' ')[0]],['csp busy nolink','csp=custom']);
+for(const n of [1,2,3]){await menu(n);await h.click('#iconButton');await sleep(500);if(n==1)h.shot('/tmp/j6.png');await h.click('#iconReset');await sleep(1000);if(n==1)h.eq('permission kept while others use it',await perms(),['http://127.0.0.1/*']);h.x('key Escape');await sleep(200)}
+await sleep(500);const f=await favs();h.eq('reset: originals back',[f.includes('custom'),f.includes('nolink=/favicon.ico')],[false,true]);console.log('   ',f);
+h.eq('permission released',[await perms(),await h.ev(getIcons=>chrome.storage.local.get('icons').then(r=>r.icons))],[[],{}]);h.shot('/tmp/j7.png');
+// 画像
+require('child_process').execSync('convert -size 900x500 plasma:red-blue /tmp/pic.png');fs.writeFileSync('/tmp/bad.png','nope');
+if(!await h.isOpen())await h.open();
+await menu(2);await h.click('#iconButton');await sleep(500);await h.click('#iconImage');await sleep(1500);h.shot('/tmp/j8.png');h.eq('site allowed while choosing',await perms(),['http://127.0.0.1/*']);
+const wins=()=>h.ev(async()=>(await chrome.windows.getAll()).filter(w=>w.type==='popup').map(w=>[w.left,w.top,w.width,w.height]));
+const ty=async p=>{const [w]=await wins();h.x(`mousemove ${w[0]+160} ${w[1]+190} click 1`);await sleep(1500);h.x('type --delay 40 /tmp/'+p+'.png');await sleep(700);h.x('key Return')};
+await h.ev(async()=>{for(const w of await chrome.windows.getAll())if(w.type==='popup')await chrome.windows.remove(w.id)});await sleep(800);h.eq('closed without choosing: permission released',await perms(),[]);
+await menu(2);await h.click('#iconButton');await sleep(500);await h.click('#iconImage');await sleep(1500);await ty('bad');await sleep(1200);h.eq('broken image ignored',[await h.ev(()=>getIcons()),(await wins()).length],[{},1]);
+await ty('pic');await sleep(350);h.shot('/tmp/j9pic.png');await sleep(2000);h.shot('/tmp/j9end.png');
+h.eq('image applied, no prompt for a site allowed before, window closed',[await h.ev(async()=>Object.values(await getIcons()).map(i=>i.data.length<=7000)),(await favs()).split(' ')[1],(await wins()).length],[[true],'busy=custom',0]);console.log('    size',await h.ev(async()=>Object.values(await getIcons()).map(i=>[i.data.slice(0,16),i.data.length])));
+const p2=(await pinned())[1].id;await h.nav(p2,'fight');const t0=Date.now();await h.ev(async id=>{const [{result}]=await chrome.scripting.executeScript({target:{tabId:id},func:()=>new Promise(r=>{let n=0,t=performance.now();const i=setInterval(()=>{if(++n==20){clearInterval(i);r(performance.now()-t)}},50)})});console.log(result);return result},p2).then(r=>h.eq('page stays responsive when the site fights back',r<2500,true));
+await h.ev(id=>chrome.tabs.update(id,{pinned:false}),p2);await sleep(1500);h.eq('unpin in tab strip releases permission',[await h.items(),await perms()],['csp nolink',[]]);
+h.eq('no errors',h.errs,[])};

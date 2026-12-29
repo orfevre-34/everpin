@@ -33,4 +33,9 @@ const iconSites = (item) => [
       .map(({ protocol, hostname }) => `${protocol}//${hostname}/*`)
   ),
 ];
+// 許可を求める前に見せる文。Chromeの許可の画面と同じ言い方で、対象のサイトと目的を伝える。
+const accessNote = (item) => {
+  const hosts = [...new Set(iconSites(item).map((site) => site.split('/')[2]))].join('、');
+  return `アイコンを変えるには、${hosts} のデータの読み取りと変更の許可が必要です（このサイトのみ）。`;
+};
 const TONES = 6; // popup.css の data-tone の数

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Everpin",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "固定タブに登録URLを持たせ、閉じても消えず、いつでも登録URLへ戻せるようにします。",
   "minimum_chrome_version": "123",
   "permissions": [
