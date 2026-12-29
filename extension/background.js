@@ -318,9 +318,16 @@ on(chrome.tabs.onReplaced, async (addedId, removedId) => {
   const item = (await getItems()).find((i) => i.id === itemId);
   if (!item || !tab?.pinned || !tab.discarded) return;
   const wasActive = active[tab.windowId] === removedId || (left?.tabId === removedId && Date.now() - left.at < 1500);
-  await resetTab(addedId, item);
+  if ((!wasActive && tabUrl(tab) === item.url) || tooFrequent(itemId)) return;
+
+  // 差し替わったタブを使い続けると、再生中の印（ピクチャー イン ピクチャーなど）がegoのタブ欄に残り、
+  // サイトのアイコンが表示されない。新しいタブを開き、残ったタブは固定を外してから閉じる。
   const { activateOnClose } = await getSettings();
-  if (wasActive && activateOnClose) await retry(() => chrome.tabs.update(addedId, { active: true }));
+  await openItem(item, tab.windowId, wasActive && activateOnClose);
+  const { [addedId]: _, ...rest } = await getBind();
+  await setBind(rest);
+  await retry(() => chrome.tabs.update(addedId, { pinned: false }));
+  await chrome.tabs.remove(addedId);
 });
 
 // 全ウィンドウを閉じてもChromeが常駐している場合、開き直しても onStartup は発生しない。

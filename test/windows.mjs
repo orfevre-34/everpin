@@ -145,7 +145,8 @@ try {
     await sleep(2000);
     t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
     console.log('  ', JSON.stringify(kind));
-    eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), t.active], ['a,b', wasActive]);
+    const left = await ev(async () => (await chrome.tabs.query({})).filter((x) => x.discarded || x.url.endsWith('/deep')).length);
+    eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), await items(), t.active, left], ['a,b', 'a,b', wasActive, 0]);
   }
   await nav(a, 'a/deep');
   await sleep(2500);
