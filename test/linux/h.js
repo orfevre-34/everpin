@@ -21,8 +21,9 @@ class H {
     this.exited=new Promise(r=>this.chrome.on('exit',r));
     for(let i=0;i<40;i++){try{this.b=await chromium.connectOverCDP(`http://127.0.0.1:${this.port}`);break}catch{await sleep(250)}}
     this.cdp=await this.b.newBrowserCDPSession();
-    if(!this.loaded){await this.cdp.send('Extensions.loadUnpacked',{path:EXT});this.loaded=1}
-    await this.sw(); 
+    if(!this.loaded){await this.cdp.send('Extensions.loadUnpacked',{path:this.path||EXT});this.loaded=1}
+    await this.sw();
+    if(!this.unasked) await this.ev(()=>typeof agree==='function'&&agree()); // 既定では同意済みとして始める
   }
   async sw(){ for(let i=0;i<40;i++){let s; for(const c of this.b.contexts()[0].serviceWorkers()) if((await c.evaluate(()=>chrome.runtime?.getManifest?.().permissions?.includes('favicon')&&!!chrome.storage).catch(()=>0))&&await c.evaluate(()=>typeof reconcile==='function').catch(()=>0)) s=c; if(s){this.w=s; this.id=new URL(s.url()).host; return s} await sleep(250)} throw Error('no sw') }
   ev(f,a){return this.w.evaluate(f,a)}

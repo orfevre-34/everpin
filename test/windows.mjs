@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SOURCE = process.env.EVERPIN_DIR ?? path.resolve(import.meta.dirname, '../extension'); // 確かめる版
+const SOURCE = process.env.EVERPIN_DIR ?? path.resolve(import.meta.dirname, '../extension'); // 確かめる拡張機能
 const FROM = process.env.EVERPIN_FROM ?? SOURCE; // 更新前の版。別の版からの更新を確かめるときに指定する
 const CHROME = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((p) => p && fs.existsSync(p));
@@ -33,12 +33,12 @@ fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({
   session: { restore_on_startup: 1 },
 }));
 
-let proc, ws, send, extId;
+let proc, ws, send, extId, asking;
 setTimeout(() => {
   console.error('時間切れ');
   spawnSync('taskkill', ['/pid', String(proc?.pid), '/t', '/f']);
   process.exit(1);
-}, 140000).unref();
+}, 170000).unref();
 async function launch() {
   fs.rmSync(`${dir}/DevToolsActivePort`, { force: true });
   proc = spawn(CHROME, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0',
@@ -88,6 +88,7 @@ async function ready() {
   const check = () => inPage(async () => {
     if (!chrome.storage) return 'まだ'; // 拡張機能の読み込みが終わる前に開いた
     for (let i = 0; i < 80; i++) {
+      if (document.getElementById('consent')?.hidden === false) return '同意待ち';
       if ((await chrome.storage.session.get('ready')).ready) return true;
       await new Promise((r) => setTimeout(r, 250));
     }
@@ -97,7 +98,19 @@ async function ready() {
     if (i) await sleep(500);
     ok = await check();
   }
-  if (ok !== true) throw Error('Everpin did not become ready');
+  if (ok !== true && ok !== '同意待ち') throw Error('Everpin did not become ready');
+  asking = ok === '同意待ち';
+}
+// パネルの同意のボタンを押す。
+async function agree() {
+  asking = !(await inPage(async () => {
+    document.getElementById('agree').click();
+    for (let i = 0; i < 80; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if ((await chrome.storage.session.get('ready')).ready && !document.getElementById('app').hidden) return true;
+    }
+  }));
+  if (asking) throw Error('同意しても始まらない');
 }
 async function inPage(fn, page = 'popup.html') {
   const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/${page}`, background: page === 'popup.html' });
@@ -150,7 +163,18 @@ const pin = async (p) => {
 const nav = async (id, p) => { await ev(([i, url]) => chrome.tabs.update(i, { url }).then(() => 0), [id, base + p]); await sleep(700); };
 
 try {
+  const badge = () => ev(() => chrome.action.getBadgeText({}));
   await launch();
+  if (asking) {
+    const id = await pin('early');
+    await sleep(500);
+    eq('同意するまでは登録せず、アイコンに印を付ける', [await items(), await badge()], ['', '!']);
+    await ev((i) => chrome.tabs.remove(i), id);
+    await sleep(1000);
+    eq('同意するまでは、閉じた固定タブを戻さない', await pins(), '');
+    await agree();
+    eq('同意すると印が消える', await badge(), '');
+  }
   const a = await pin('a');
   const b = await pin('b');
   eq('固定すると登録される', await items(), 'a,b');
@@ -161,10 +185,25 @@ try {
   eq('閉じると同じ位置に登録URLで開き直し、表示を続ける', [await pins(), await shown()], ['a,b', 1]);
   // 0.2.8までの設定をどちらもオフにした状態から更新する。拡張機能の画面の更新ボタンと同じく、読み込み直す。
   await ev(() => chrome.storage.local.set({ settings: { resetOnStartup: false, activateOnClose: false } }));
-  const saved = await ev(() => getItems());
+  let saved = await ev(() => getItems());
   fs.cpSync(SOURCE, EXT, { recursive: true });
   await ev(() => { setTimeout(() => chrome.runtime.reload(), 100); });
   await ready();
+  if (asking) {
+    // 同意の仕組みがない0.5.1以前からの更新。同意するまでの間に、別のページへ移ったり、タブを閉じたりする。
+    eq('更新の直後は同意待ちになり、登録と固定タブは残る', [await ev(() => getItems()), await pins(), await badge()], [saved, 'a,b', '!']);
+    await nav(a, 'a/deep');
+    await ev(async () => { const [, t] = await chrome.tabs.query({ pinned: true }); await chrome.tabs.remove(t.id); });
+    await sleep(1500);
+    eq('同意するまでは、登録も固定タブも変えない', [await ev(() => getItems()), await pins()], [saved, 'a/deep']);
+    await agree();
+    await sleep(1500);
+    const lasting = (list) => list.map(({ lastUrl, prevUrl, ...rest }) => rest);
+    eq('同意すると、登録がそのまま使え、閉じたタブが戻る', [lasting(await ev(() => getItems())), await pins(), await badge()], [lasting(saved), 'a/deep,b', '']);
+    await ev(async () => { const [i] = await getItems(); await actions.reset({ itemId: i.id }); });
+    await sleep(800);
+    saved = await ev(() => getItems());
+  }
   eq('更新しても登録と固定タブが残る',
     [await ev(() => getItems()), await pins(), await ev(() => chrome.runtime.getManifest().version)],
     [saved, 'a,b', JSON.parse(fs.readFileSync(`${SOURCE}/manifest.json`, 'utf8')).version]);
@@ -232,7 +271,8 @@ try {
   await sleep(500);
   const ids = () => ev(async () => (await getItems()).map((i) => i.id));
   const before = await ids();
-  // ego liteで固定タブを閉じたときの動き: 隣のタブへ移り、固定タブが休止中のタブに差し替わる。
+  // ego liteで表示中の固定タブを閉じたときの動き: 隣のタブへ移り、直後に固定タブが休止中のタブに差し替わる。
+  // 離れてから時間がたった差し替えは、ブラウザーによる休止なので、開いていたページのまま残す。
   for (const wasActive of [true, false]) {
     let t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
     await nav(t.id, 'b/deep');
@@ -240,7 +280,7 @@ try {
       const [other] = await chrome.tabs.query({ pinned: false });
       await chrome.tabs.update(on ? i : other.id, { active: true });
     }, [t.id, wasActive]);
-    await sleep(wasActive ? 400 : 1800);
+    await sleep(500);
     const kind = await ev(async ([i, active]) => {
       let replaced = false;
       const f = () => { replaced = true; };
@@ -258,7 +298,8 @@ try {
     t = (await ev(() => chrome.tabs.query({ pinned: true })))[1];
     console.log('  ', JSON.stringify(kind));
     const left = await ev(async () => (await chrome.tabs.query({})).filter((x) => x.discarded || x.url.endsWith('/deep')).length);
-    eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), await items(), t.active, left], ['a,b', 'a,b', wasActive, 0]);
+    if (wasActive) eq('egoでの中クリック(表示中のタブ)', [await pins(), await items(), t.active, left], ['a,b', 'a,b', true, 0]);
+    else eq('離れて0.5秒後に休止したタブは、開いていたページのまま残る', [await pins(), await items(), t.active, t.discarded], ['a,b/deep', 'a,b', false, true]);
   }
   eq('重複するページを開いていても、中クリックで登録が外れない', await ids(), before);
   // 登録URLの編集と、別のURLへ転送される登録URL

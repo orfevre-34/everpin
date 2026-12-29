@@ -180,7 +180,16 @@ function renderSheet() {
   }
 }
 
+// 同意するまでは、開いているページも調べない。
+async function askConsent() {
+  const { consent } = await chrome.storage.local.get('consent');
+  $('consent').hidden = !!consent;
+  $('app').hidden = !consent;
+  return !consent;
+}
+
 async function render() {
+  if (await askConsent()) return;
   await load();
   if (busy) return;
   renderTiles();
@@ -414,6 +423,11 @@ document.addEventListener('keydown', (e) => {
   if (picking) setPicking(false);
   else closeSheet();
 });
+
+// ---- 初回だけの同意 ----
+$('privacy').href = PRIVACY_URL;
+$('privacy').hidden = !PRIVACY_URL;
+$('agree').addEventListener('click', () => send({ type: 'agree' }));
 
 // ---- 起動 ----
 chrome.storage.onChanged.addListener(refresh);

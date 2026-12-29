@@ -186,7 +186,9 @@ let syncTimer;
 function syncSoon() {
   if (!remote) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => init().then(() => enqueue(syncNow)).catch(() => {}), 1000);
+  syncTimer = setTimeout(async () => {
+    if ((await init()) !== null) enqueue(syncNow).catch(() => {});
+  }, 1000);
 }
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' || (area === 'local' && (changes.items || changes.icons))) syncSoon();

@@ -2,9 +2,10 @@
 //
 // 保存データ
 //   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl, landed }]  並び順 = 固定タブの並び順
+//                   consent:  保存する内容に同意した時刻。これがない間は、登録も同期も始めない
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
-//                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
+//                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻（通知が届いた時刻）
 //                   ready:    初期化が済んだか
 //                   waiting:  [itemId]   ほかの端末から届き、まだタブを開いていない項目
 //   icons.js と sync.js にも、それぞれの保存データの説明がある。
@@ -202,7 +203,7 @@ async function resetTab(tabId, item) {
 
 // ---- 照合 ----
 // 登録リストと実際の固定タブを突き合わせ、足りないタブを作り、余分なタブを片付ける。
-async function reconcile({ startup = false, reset = false } = {}) {
+async function reconcile({ startup = false, reset = false, loose = startup } = {}) {
   const tabs = await pinnedTabs();
   const items = await getItems();
   const old = await getBind();
@@ -221,7 +222,7 @@ async function reconcile({ startup = false, reset = false } = {}) {
   const rules = [
     (t, i) => tabUrl(t) === i.lastUrl,
     (t, i) => tabUrl(t) === i.url,
-    (t, i) => startup && origin(tabUrl(t)) !== 'null' && origin(tabUrl(t)) === origin(i.url),
+    (t, i) => loose && origin(tabUrl(t)) !== 'null' && origin(tabUrl(t)) === origin(i.url),
   ];
   for (const rule of rules) {
     for (const item of missing()) {
@@ -274,13 +275,20 @@ async function settle() {
 let browserStarted = false;
 let initDone = false;
 let initPromise;
-function init() {
+let consented = false;
+let justAgreed = false;
+// 同意がまだならnullを返す。その間に届いたイベントは、どれも扱わずに捨てる。
+async function init() {
+  consented ||= !!(await local.get('consent')).consent;
+  if (!consented) return null;
   return (initPromise ??= enqueue(async () => {
     const firstRun = !(await session.get('ready')).ready;
     if (firstRun) {
       await setItems(await getItems()); // 色が未定の項目に色を割り当てる
-      await settle();
-      await reconcile({ startup: browserStarted, reset: browserStarted });
+      if (!justAgreed) await settle();
+      // 更新の後、同意するまでの間に固定タブで別のページへ移っていても、同じサイトなら元の項目に対応付ける。
+      const startup = browserStarted && !justAgreed;
+      await reconcile({ startup, reset: startup, loose: startup || justAgreed });
       const active = {};
       for (const t of await chrome.tabs.query({ active: true })) active[t.windowId] = t.id;
       await session.set({ ready: true, active });
@@ -290,11 +298,32 @@ function init() {
   }));
 }
 
+// パネルで同意のボタンが押されたときに呼ぶ。
+async function agree() {
+  if ((await init()) !== null) return;
+  await marked; // 印を付ける処理が後から終わって、消した印が戻らないようにする
+  justAgreed = true;
+  await local.set({ consent: Date.now() });
+  await chrome.action.setBadgeText({ text: '' });
+  await init();
+  syncSoon();
+}
+// 同意がまだなら、ツールバーのアイコンに印を付けて知らせる。
+async function markIcon() {
+  if ((await init()) !== null) return;
+  await chrome.action.setBadgeBackgroundColor({ color: '#0f8060' });
+  await chrome.action.setBadgeTextColor({ color: '#ffffff' });
+  await chrome.action.setBadgeText({ text: '!' });
+}
+
 function on(event, handler) {
   event.addListener(async (...args) => {
+    const at = Date.now(); // 処理は順番待ちで遅れることがあるため、届いた時刻を渡す
     const early = !initDone;
-    const duringStartup = (await init()) && early;
-    enqueue(() => handler(...args, duringStartup)).catch(() => {});
+    const firstRun = await init();
+    if (firstRun === null) return;
+    const duringStartup = firstRun && early;
+    enqueue(() => handler(...args, { duringStartup, at })).catch(() => {});
   });
 }
 
@@ -371,10 +400,10 @@ on(chrome.tabs.onRemoved, async (tabId, info) => {
   }
 });
 
-on(chrome.tabs.onActivated, async ({ tabId, windowId }) => {
+on(chrome.tabs.onActivated, async ({ tabId, windowId }, { at }) => {
   const { active = {} } = await session.get('active');
   if (active[windowId] === tabId) return;
-  await session.set({ active: { ...active, [windowId]: tabId }, left: { tabId: active[windowId], at: Date.now() } });
+  await session.set({ active: { ...active, [windowId]: tabId }, left: { tabId: active[windowId], at } });
 });
 
 on(chrome.tabs.onMoved, syncOrder);
@@ -383,7 +412,7 @@ on(chrome.tabs.onAttached, async (tabId) => {
   await syncOrder();
 });
 
-on(chrome.tabs.onReplaced, async (addedId, removedId) => {
+on(chrome.tabs.onReplaced, async (addedId, removedId, { at }) => {
   const bind = await getBind();
   if (!bind[removedId]) return;
   const itemId = bind[removedId];
@@ -391,19 +420,22 @@ on(chrome.tabs.onReplaced, async (addedId, removedId) => {
   bind[addedId] = itemId;
   await setBind(bind);
 
-  // ego liteは固定タブを閉じる操作でタブを消さず、隣のタブへ移ってから、休止中のタブに差し替える。
-  // onRemovedは届かないため、固定タブが休止中のタブに差し替わったら、閉じたものとして扱う。
   const { active = {}, left } = await session.get(['active', 'left']);
+  const windowId = Object.keys(active).find((key) => active[key] === removedId);
+  if (windowId) await session.set({ active: { ...active, [windowId]: addedId } });
+
+  // ego liteは表示中の固定タブを閉じる操作でタブを消さず、隣のタブへ移った数ミリ秒後に、休止中のタブに差し替える。
+  // onRemovedは届かないため、離れた直後に差し替わったときだけ、閉じたものとして扱う。
+  // それ以外は、メモリ不足やほかの拡張機能による休止なので、開いていたページを保つ。
+  if (left?.tabId !== removedId || at - left.at > 200) return;
   await sleep(100);
   const tab = await getTab(addedId);
   const item = (await getItems()).find((i) => i.id === itemId);
-  if (!item || !tab?.pinned || !tab.discarded) return;
-  const wasActive = active[tab.windowId] === removedId || (left?.tabId === removedId && Date.now() - left.at < 1500);
-  if ((!wasActive && isHome(item, tabUrl(tab))) || tooFrequent(itemId)) return;
+  if (!item || !tab?.pinned || !tab.discarded || tooFrequent(itemId)) return;
 
   // 差し替わったタブを使い続けると、再生中の印（ピクチャー イン ピクチャーなど）がegoのタブ欄に残り、
   // サイトのアイコンが表示されない。新しいタブを開き、残ったタブは固定を外してから閉じる。
-  await openItem(item, tab.windowId, wasActive);
+  await openItem(item, tab.windowId, true);
   const { [addedId]: _, ...rest } = await getBind();
   await setBind(rest);
   await retry(() => chrome.tabs.update(addedId, { pinned: false }));
@@ -421,7 +453,7 @@ on(chrome.permissions.onAdded, async () => {
 });
 
 // 全ウィンドウを閉じてもChromeが常駐している場合、開き直しても onStartup は発生しない。
-on(chrome.windows.onCreated, async (win, duringStartup) => {
+on(chrome.windows.onCreated, async (win, { duringStartup }) => {
   if (duringStartup || win.type !== 'normal' || win.incognito) return;
   if ((await normalWindows()).length !== 1) return;
   await settle();
@@ -518,11 +550,14 @@ const actions = {
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (!Object.hasOwn(actions, msg?.type)) return;
-  init()
-    .then(() => enqueue(() => actions[msg.type](msg)))
-    .then(() => reply({ ok: true }), (e) => reply({ ok: false, error: String(e) }));
+  if (msg?.type !== 'agree' && !Object.hasOwn(actions, msg?.type)) return;
+  const done = msg.type === 'agree' ? agree() : init().then((firstRun) => {
+    if (firstRun === null) throw new Error('同意がまだです');
+    return enqueue(() => actions[msg.type](msg));
+  });
+  done.then(() => reply({ ok: true }), (e) => reply({ ok: false, error: String(e) }));
   return true;
 });
 
-init().then(syncSoon);
+const marked = markIcon();
+syncSoon();

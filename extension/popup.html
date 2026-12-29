@@ -6,7 +6,24 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<div id="app">
+<main id="consent" hidden>
+  <svg width="104" height="104" viewBox="0 0 128 128" aria-hidden="true">
+    <ellipse class="ground" cx="51" cy="101" rx="17" ry="5"/>
+    <g transform="rotate(24 64 64)">
+      <rect class="needle" x="58.5" y="70" width="11" height="32" rx="5.5"/>
+      <path class="head" d="M50 28H78A7 7 0 0 1 80 41.7C77 43 76 46 77 49C79 55 90 58 90 68C90 74 86 77 80 77H48C42 77 38 74 38 68C38 58 49 55 51 49C52 46 51 43 48 41.7A7 7 0 0 1 50 28Z"/>
+    </g>
+  </svg>
+  <h1>Everpin</h1>
+  <ul>
+    <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4l-6 4V5a1 1 0 0 1 1-1"/></svg><span>固定タブのURLと題名、直前に開いていたURL、並び順、選んだアイコンを、タブを元に戻し、表示するために保存します。</span></li>
+    <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></svg><span>同期がオンなら、直前に開いていたURL以外を、ブラウザーの同期機能にも保存します。</span></li>
+    <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1"/></svg><span>開発者には送信しません。</span></li>
+  </ul>
+  <a id="privacy" target="_blank" hidden>プライバシーポリシー</a>
+  <button id="agree"><span class="face">同意して始める</span></button>
+</main>
+<div id="app" hidden>
   <h1 class="unseen">Everpin</h1>
   <section id="stage" aria-label="今見ているページ" data-phase="out">
     <div id="target">
