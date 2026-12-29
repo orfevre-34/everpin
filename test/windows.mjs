@@ -18,6 +18,7 @@ const eq = (name, got, want) => {
 };
 
 const web = http.createServer((q, r) => {
+  if (q.url === '/r') return void r.writeHead(302, { location: '/landed' }).end();
   r.setHeader('content-type', 'text/html');
   r.end(`<title>P ${q.url}</title>${q.url}`);
 });
@@ -148,6 +149,37 @@ try {
     const left = await ev(async () => (await chrome.tabs.query({})).filter((x) => x.discarded || x.url.endsWith('/deep')).length);
     eq(`egoでの中クリック(${wasActive ? '表示中' : '裏'}のタブ)`, [await pins(), await items(), t.active, left], ['a,b', 'a,b', wasActive, 0]);
   }
+  // 登録URLの編集と、別のURLへ転送される登録URL
+  const second = async () => {
+    const [, t] = await ev(() => chrome.tabs.query({ pinned: true }));
+    const [, i] = await ev(() => getItems());
+    const n = await ev(async () => (await chrome.tabs.query({ pinned: true })).length);
+    return { id: t.id, item: i.id, state: [i.url, i.landed ?? '', t.url].map((u) => u.replace(base, '')), pinned: n };
+  };
+  const edit = (item, p) => ev(([itemId, url]) => actions.setHome({ itemId, url }), [item, base + p]);
+  let s = await second();
+  await edit(s.item, 'r');
+  await nav(s.id, 'b/deep');
+  await ev(async (i) => {
+    await chrome.tabs.update(i, { active: true });
+    await new Promise((r) => setTimeout(r, 400));
+    const [other] = await chrome.tabs.query({ pinned: false });
+    await chrome.tabs.update(other.id, { active: true });
+    await chrome.tabs.discard(i);
+  }, s.id);
+  await sleep(2500);
+  s = await second();
+  eq('編集した登録URLに戻り、転送先も覚える', [s.state, s.pinned], [['r', 'landed', 'landed'], 2]);
+  await ev(async () => {
+    const [other] = await chrome.tabs.query({ pinned: false });
+    await chrome.tabs.update(other.id, { active: true });
+  });
+  await sleep(1800);
+  await ev((i) => chrome.tabs.discard(i).then(() => 0), s.id);
+  await sleep(1500);
+  const asleep = await ev(async () => (await chrome.tabs.query({ pinned: true }))[1].discarded);
+  eq('転送先で休止した裏のタブはそのままにする', [asleep, await items()], [true, 'a,r']);
+  await edit(s.item, 'b');
   await nav(a, 'a/deep');
   await sleep(2500);
   await quit();

@@ -3,4 +3,21 @@ const DEFAULTS = { resetOnStartup: true, activateOnClose: true };
 const tabUrl = (tab) => tab.pendingUrl || tab.url || '';
 const canRegister = (url) =>
   /^(https?|file|chrome|chrome-extension):/.test(url) && !/^chrome:\/\/(newtab|new-tab-page)/.test(url);
+// 入力された文字をURLに整える。「example.com」のように先頭を省いた形も受け付ける。登録できなければnull。
+function parseUrl(text) {
+  const s = text.trim();
+  if (!s || /\s/.test(s)) return null;
+  const url = /^[a-z][a-z\d+.-]*:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const { href, username, hostname } = new URL(url);
+    if (!canRegister(href)) return null;
+    // 「あああ」のような、サイト名とは考えにくい入力を弾く。
+    if (url !== s && (username || (!/[.:]/.test(hostname) && hostname !== 'localhost'))) return null;
+    return href;
+  } catch {
+    return null;
+  }
+}
+// 登録URLが別のURLへ転送されるサイトでは、転送先（landed）も登録URLと同じに扱う。
+const isHome = (item, url) => url === item.url || url === item.landed;
 const TONES = 6; // popup.css の data-tone の数

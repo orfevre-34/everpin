@@ -23,7 +23,7 @@ async function load() {
 }
 const isAway = (item) => {
   const tab = view.tabs.get(item.id);
-  return !!tab && tabUrl(tab) !== item.url;
+  return !!tab && !isHome(item, tabUrl(tab));
 };
 
 async function send(msg) {
@@ -133,7 +133,14 @@ function renderSheet() {
   $('settingsSheet').hidden = sheet !== 'settings';
   set($('sheetTitle'), 'textContent', item ? item.title : '設定');
   if (item) {
-    set($('sheetUrl'), 'textContent', `登録URL: ${item.url}`);
+    // 入力の途中で描き直しが来ても、書きかけの文字は残す。
+    const input = $('urlInput');
+    if (input.dataset.saved !== `${item.id} ${item.url}`) {
+      input.dataset.saved = `${item.id} ${item.url}`;
+      input.value = item.url;
+      showUrlError('');
+    }
+    $('urlSave').disabled = input.value.trim() === item.url;
     const tab = view.tabs.get(item.id);
     $('doReset').disabled = !isAway(item);
     $('doSetHome').disabled = !isAway(item) || !canRegister(tabUrl(tab));
@@ -181,9 +188,11 @@ async function reset(itemId) {
   closeSheet();
   if (await send({ type: 'reset', itemId })) say('登録URLに戻しました');
 }
-async function setHome(itemId) {
+async function setHome(itemId, url) {
+  const before = view.items.find((i) => i.id === itemId);
   closeSheet();
-  if (await send({ type: 'setHome', itemId })) say('登録URLを変更しました');
+  if (!(await send({ type: 'setHome', itemId, url })) || before?.url === url) return;
+  say('登録URLを変更しました', () => send({ type: 'setHome', itemId, url: before.url, title: before.title }));
 }
 async function remove(itemId) {
   if (busy) return;
@@ -275,17 +284,32 @@ let returnFocus = null;
 function openSheet(which) {
   returnFocus = document.activeElement;
   sheet = which;
+  delete $('urlInput').dataset.saved;
   $('toastArea').replaceChildren();
   renderSheet();
-  $('sheet').querySelector('.panel :is(button, input):not(:disabled, [hidden] *)')?.focus();
+  $('sheet').querySelector('.panel').focus({ preventScroll: true });
 }
 function closeSheet() {
   if (!sheet) return;
   sheet = null;
   $('sheet').hidden = true;
   $('app').inert = false;
-  if (returnFocus?.isConnected) returnFocus.focus();
+  if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
 }
+function showUrlError(text) {
+  set($('urlError'), 'textContent', text);
+  attr($('urlInput'), 'aria-invalid', String(!!text));
+}
+$('urlInput').addEventListener('input', () => {
+  showUrlError('');
+  renderSheet();
+});
+$('urlForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const url = parseUrl($('urlInput').value);
+  if (!url) return showUrlError('URLの形を確認してください（例: example.com）');
+  setHome(sheet, url);
+});
 $('settingsButton').addEventListener('click', () => openSheet('settings'));
 $('sheetClose').addEventListener('click', closeSheet);
 $('doReset').addEventListener('click', () => reset(sheet));

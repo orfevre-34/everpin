@@ -1,11 +1,12 @@
 // Everpin: 固定タブに「登録URL」を持たせる。
 //
 // 保存データ
-//   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl }]  並び順 = 固定タブの並び順
+//   storage.local   items:    [{ id, url, title, tone, lastUrl, prevUrl, landed }]  並び順 = 固定タブの並び順
 //                   settings: { resetOnStartup, activateOnClose }
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
 //                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
+//                   landing:  { [tabId]: true }   登録URLを読み込み中のタブ
 //                   ready:    初期化が済んだか
 //
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
@@ -111,6 +112,13 @@ async function indexFor(itemId, windowId) {
   const bind = await getBind();
   const before = new Set(items.slice(0, items.findIndex((i) => i.id === itemId)).map((i) => i.id));
   return (await pinnedTabs()).filter((t) => t.windowId === windowId && before.has(bind[t.id])).length;
+}
+
+async function markLanding(tabId, on) {
+  const { landing = {} } = await session.get('landing');
+  if (on) landing[tabId] = true;
+  else delete landing[tabId];
+  await session.set({ landing });
 }
 
 async function openItem(item, windowId, active) {
@@ -239,7 +247,7 @@ chrome.tabs.onDetached.addListener((tabId) => {
 const repin = (tabId) => retry(() => chrome.tabs.update(tabId, { pinned: true }));
 
 on(chrome.tabs.onUpdated, async (tabId, change) => {
-  if (!('pinned' in change || change.url || change.title)) return;
+  if (!('pinned' in change || change.url || change.title || change.status === 'complete')) return;
   const tab = await getTab(tabId);
   if (!tab || tab.incognito) return;
   const itemId = (await getBind())[tabId];
@@ -250,7 +258,12 @@ on(chrome.tabs.onUpdated, async (tabId, change) => {
     if (!item) return;
     const patch = {};
     if (url && url !== item.lastUrl) patch.lastUrl = url;
-    if (url === item.url && tab.title && tab.title !== item.title) patch.title = tab.title;
+    if (tab.status === 'complete' && (await session.get('landing')).landing?.[tabId]) {
+      await markLanding(tabId, false);
+      const landed = url !== item.url && canRegister(url) ? url : undefined;
+      if (landed !== item.landed) patch.landed = item.landed = landed;
+    }
+    if (isHome(item, url) && tab.title && tab.title !== item.title) patch.title = tab.title;
     if (Object.keys(patch).length) await patchItem(itemId, patch);
     return;
   }
@@ -259,7 +272,9 @@ on(chrome.tabs.onUpdated, async (tabId, change) => {
 });
 
 on(chrome.tabs.onCreated, async (created) => {
-  if (!created.pinned || created.incognito || (await getBind())[created.id]) return;
+  if (!created.pinned || created.incognito) return;
+  // 登録済みなら、Everpin自身が登録URLで開いたタブ。
+  if ((await getBind())[created.id]) return markLanding(created.id, true);
   await sleep(300);
   await reconcile();
 });
@@ -318,7 +333,7 @@ on(chrome.tabs.onReplaced, async (addedId, removedId) => {
   const item = (await getItems()).find((i) => i.id === itemId);
   if (!item || !tab?.pinned || !tab.discarded) return;
   const wasActive = active[tab.windowId] === removedId || (left?.tabId === removedId && Date.now() - left.at < 1500);
-  if ((!wasActive && tabUrl(tab) === item.url) || tooFrequent(itemId)) return;
+  if ((!wasActive && isHome(item, tabUrl(tab))) || tooFrequent(itemId)) return;
 
   // 差し替わったタブを使い続けると、再生中の印（ピクチャー イン ピクチャーなど）がegoのタブ欄に残り、
   // サイトのアイコンが表示されない。新しいタブを開き、残ったタブは固定を外してから閉じる。
@@ -380,13 +395,24 @@ const actions = {
   },
   async reset({ itemId }) {
     const { item, tab } = await find(itemId);
-    if (item && tab) await resetTab(tab.id, item);
+    if (!item || !tab || isHome(item, tabUrl(tab))) return;
+    await markLanding(tab.id, true);
+    await resetTab(tab.id, item);
   },
-  async setHome({ itemId }) {
+  // urlを省くと、そのタブで開いているURLを登録する。
+  async setHome({ itemId, url, title: given }) {
     const { item, tab } = await find(itemId);
-    if (item && tab && canRegister(tabUrl(tab))) {
-      await patchItem(itemId, { url: tabUrl(tab), title: tab.title || tabUrl(tab) });
-    }
+    if (!item) return;
+    const current = tab ? tabUrl(tab) : '';
+    const next = url ?? current;
+    if (!canRegister(next)) throw new Error('このURLは登録できません');
+    // 開いていないページの題名は分からないため、別のサイトに変えたときはホスト名を仮に使う。
+    const site = (u) => new URL(u).host;
+    let { title } = item;
+    if (given) title = given;
+    else if (next === current) title = tab.title || next;
+    else if (site(next) !== site(item.url)) title = site(next) || next;
+    await patchItem(itemId, { url: next, title, landed: undefined });
   },
   async remove({ itemId }) {
     const { tab } = await find(itemId);
