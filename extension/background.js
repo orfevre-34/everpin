@@ -6,7 +6,6 @@
 //   storage.session bind:     { [tabId]: itemId }   タブIDは再起動で変わるためsessionに置く
 //                   active:   { [windowId]: tabId }
 //                   left:     { tabId, at }   直前まで表示していたタブと、離れた時刻
-//                   landing:  { [tabId]: true }   登録URLを読み込み中のタブ
 //                   ready:    初期化が済んだか
 //
 // イベントは必ず1件ずつ処理する（enqueue）。タブの状態はイベントの引数ではなく、
@@ -114,11 +113,33 @@ async function indexFor(itemId, windowId) {
   return (await pinnedTabs()).filter((t) => t.windowId === windowId && before.has(bind[t.id])).length;
 }
 
-async function markLanding(tabId, on) {
-  const { landing = {} } = await session.get('landing');
-  if (on) landing[tabId] = true;
-  else delete landing[tabId];
-  await session.set({ landing });
+// 登録URLを開いた後に呼び、別のURLへ転送されたら転送先を覚える。
+// 転送中のpendingUrlは登録URLのままだが、利用者が別のページへ移ると移動先に変わる。その場合は何も覚えない。
+// 移動先がすぐ開くページだと、pendingUrlが変わっている時間は短い。見逃さないよう、開くまでは10msごとに確かめる。
+// 読み込みの完了を待つ間もほかの処理を止めないよう、enqueueの外で動かす。
+async function recordLanding(tabId, item, from) {
+  let landed;
+  for (const end = Date.now() + 30000; Date.now() < end; await sleep(landed ? 50 : 10)) {
+    const tab = await getTab(tabId);
+    if (!tab || (tab.pendingUrl && tab.pendingUrl !== item.url)) return;
+    if (tab.pendingUrl || !tab.url || tab.url === from) {
+      if (tab.status === 'complete' && !tab.pendingUrl) return; // 中止やダウンロードなどで、移動しなかった
+      continue;
+    }
+    const first = landed === undefined;
+    if (first) landed = tab.url;
+    else if (tab.url !== landed) return;
+    if (first || tab.status === 'complete') {
+      await enqueue(async () => {
+        const now = (await getItems()).find((i) => i.id === item.id);
+        if (!now || now.url !== item.url) return;
+        const patch = { landed: landed !== item.url && canRegister(landed) ? landed : undefined };
+        if (tab.status === 'complete' && tab.title) patch.title = tab.title;
+        if (patch.landed !== now.landed || (patch.title ?? now.title) !== now.title) await patchItem(item.id, patch);
+      });
+    }
+    if (tab.status === 'complete') return;
+  }
 }
 
 async function openItem(item, windowId, active) {
@@ -247,7 +268,7 @@ chrome.tabs.onDetached.addListener((tabId) => {
 const repin = (tabId) => retry(() => chrome.tabs.update(tabId, { pinned: true }));
 
 on(chrome.tabs.onUpdated, async (tabId, change) => {
-  if (!('pinned' in change || change.url || change.title || change.status === 'complete')) return;
+  if (!('pinned' in change || change.url || change.title)) return;
   const tab = await getTab(tabId);
   if (!tab || tab.incognito) return;
   const itemId = (await getBind())[tabId];
@@ -258,11 +279,6 @@ on(chrome.tabs.onUpdated, async (tabId, change) => {
     if (!item) return;
     const patch = {};
     if (url && url !== item.lastUrl) patch.lastUrl = url;
-    if (tab.status === 'complete' && (await session.get('landing')).landing?.[tabId]) {
-      await markLanding(tabId, false);
-      const landed = url !== item.url && canRegister(url) ? url : undefined;
-      if (landed !== item.landed) patch.landed = item.landed = landed;
-    }
     if (isHome(item, url) && tab.title && tab.title !== item.title) patch.title = tab.title;
     if (Object.keys(patch).length) await patchItem(itemId, patch);
     return;
@@ -274,7 +290,12 @@ on(chrome.tabs.onUpdated, async (tabId, change) => {
 on(chrome.tabs.onCreated, async (created) => {
   if (!created.pinned || created.incognito) return;
   // 登録済みなら、Everpin自身が登録URLで開いたタブ。
-  if ((await getBind())[created.id]) return markLanding(created.id, true);
+  const itemId = (await getBind())[created.id];
+  if (itemId) {
+    const item = (await getItems()).find((i) => i.id === itemId);
+    if (item) recordLanding(created.id, item).catch(() => {});
+    return;
+  }
   await sleep(300);
   await reconcile();
 });
@@ -396,8 +417,8 @@ const actions = {
   async reset({ itemId }) {
     const { item, tab } = await find(itemId);
     if (!item || !tab || isHome(item, tabUrl(tab))) return;
-    await markLanding(tab.id, true);
     await resetTab(tab.id, item);
+    recordLanding(tab.id, item, tab.url).catch(() => {});
   },
   // urlを省くと、そのタブで開いているURLを登録する。
   async setHome({ itemId, url, title: given }) {
