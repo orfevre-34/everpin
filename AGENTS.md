@@ -69,3 +69,12 @@ node test/windows.mjs
 3. `node scripts/pack.mjs` でzipを作ります。zipはコミットしません。
 
 コミットメッセージと文書は日本語で書きます。確かめていない動作を、確かめたように書かないでください。
+
+## 公式ページ
+
+`site/` は公式ページ（https://everpin.orfevre.xyz/ ）の中身です。`main` に入ると、`.github/workflows/pages.yml` がそのまま公開します。
+
+- ビルドはありません。リンクと画像は相対パスで書き、外部のファイルは読み込みません。
+- プライバシーポリシーは `site/privacy/index.html` です。情報の扱いを変えたら、同意画面と合わせて直し、更新日も変えます。
+- 見出しの書体 `maru.woff2` には、使っている文字だけが入っています。見出しに新しい漢字を使うときは、Zen Maru Gothic Boldから作り直します。
+- ストアで公開したら、`site/index.html` の「Chromeに追加」（2か所）にURLを入れ、`hidden` を外します。
