@@ -1,6 +1,7 @@
 // 固定タブのアイコンの差し替え。background.js から読み込む。
 //
 // storage.local  icons: { [itemId]: { data, emoji? } }   data は 64px の画像（data: URL、7,000文字以内）
+// storage.session wantImage: { itemId, windowId, at }   画像を選ぼうとしている項目、元のウィンドウ、押した時刻
 //
 // ページの <link rel="icon"> を差し替える。そのサイトへの許可がある間だけ動く。許可はパネルで求める。
 
