@@ -93,18 +93,12 @@ Chrome 123以降が必要です。
 
 全文は[プライバシーポリシー](https://everpin.orfevre.xyz/privacy/)にあります。
 
-## 動作を確かめた環境
-
-- 自動テスト: WindowsのMicrosoft Edge 159（画面を出さないモード）
-- 実際の利用: Windowsの [ego lite](https://lite.ego.app)（Chromium 160）と0.5.4。登録、0.5.3からの更新、固定タブを閉じたときの復帰（表示中と裏の中クリック、Ctrl+W、メニュー）を確かめました。固定の解除は0.5.2で確認しています。アイコンの変更と並べ替えは未確認です。
-- 同期: WindowsとMacの2台と0.5.2
-
 ## 開発
 
 ビルドは不要です。`extension` フォルダのファイルがそのまま動きます。テストとzipの作成にはNode.js 24を使っています。追加のパッケージは要りません。
 
 ```sh
-node test/windows.mjs   # Windows用のテスト。ChromeかEdgeを使う
+node test/windows.mjs   # Windows用のテスト
 node scripts/pack.mjs   # ストア提出用のzipを dist/ に作る
 ```
 
