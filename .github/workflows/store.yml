@@ -31,8 +31,8 @@ jobs:
       - id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
-          workload_identity_provider: 未設定
-          service_account: 未設定
+          workload_identity_provider: projects/590983188402/locations/global/workloadIdentityPools/github/providers/everpin
+          service_account: store-submit@everpin-store-f8051aa4.iam.gserviceaccount.com
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
           access_token_lifetime: 1200s
