@@ -6,7 +6,7 @@
 
 <p align="center">閉じても消えない固定タブ。<br>登録したページにワンクリックで戻せます。</p>
 
-<p align="center"><a href="https://everpin.orfevre.xyz/">公式ページ</a></p>
+<p align="center"><a href="https://chromewebstore.google.com/detail/everpin/liiedanjdbhlmcfhbmboiandmldhchbg">Chromeウェブストア</a>　<a href="https://everpin.orfevre.xyz/">公式ページ</a></p>
 
 <p align="center">
   <img src="docs/middle-click-return.gif" width="800" alt="Chromeの固定タブを中クリックすると、同じ位置で登録URLに戻る">
@@ -29,16 +29,18 @@
 
 Chrome 123以降が必要です。
 
-1. このリポジトリをダウンロードし、`extension` フォルダを今後動かさない場所に置きます。
-2. `chrome://extensions` を開き、「デベロッパー モード」をオンにします。
-3. 「パッケージ化されていない拡張機能を読み込む」から `extension` フォルダを選びます。
-4. Everpinのパネルを開き、保存する内容を読んで「同意して始める」を押します。
+1. [Chromeウェブストア](https://chromewebstore.google.com/detail/everpin/liiedanjdbhlmcfhbmboiandmldhchbg)で「Chromeに追加」を押します。
+2. Everpinのパネルを開き、保存する内容を読んで「同意して始める」を押します。
 
 同意が済むまで登録、復帰、同期は止まっています。その間、ツールバーのアイコンには「!」が付きます。0.5.1以前からの更新でも同意は1回必要です。登録内容は残ります。
 
-### 更新
+### ソースコードから入れる
 
-同じ場所のファイルを置き換え、`chrome://extensions` でEverpinの更新ボタンを押します。フォルダの場所は変えないでください。別の拡張機能として扱われ、登録内容が引き継がれません。
+1. このリポジトリをダウンロードし、`extension` フォルダを今後動かさない場所に置きます。
+2. `chrome://extensions` を開き、「デベロッパー モード」をオンにします。
+3. 「パッケージ化されていない拡張機能を読み込む」から `extension` フォルダを選びます。
+
+更新するときは同じ場所のファイルを置き換え、`chrome://extensions` でEverpinの更新ボタンを押します。フォルダの場所は変えないでください。別の拡張機能として扱われ、登録内容が引き継がれません。
 
 ## 使い方
 

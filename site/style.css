@@ -154,7 +154,7 @@ main { max-width: 1160px; margin: 0 auto; padding: 24px; display: grid; grid-tem
 .end { margin-top: 72px; padding: 88px 24px 40px; text-align: center; }
 .end h2 { font-size: clamp(27px, 5vw, 44px); }
 .end .calls { margin-top: 32px; }
-.end .line { border: 2px solid rgb(255 255 255 / .6); background: none; color: #fff; }
+.btn.line { border: 2px solid #9fccbf; background: var(--green); color: #fff; }
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; margin-top: 64px; font-size: 14px; }
 .foot a { padding: 10px 0; }
 
@@ -201,7 +201,7 @@ tbody tr:first-child td { border-top: 0; }
   td:first-child { font-weight: 700; }
   td:nth-child(n+3)::before { content: attr(data-l) "："; color: var(--sub); }
 }
-@media (max-width: 360px) { .device .tile { padding: 0; } .device .tile .fav { width: 24px; height: 24px; border-radius: 8px; } .device .tile .fav .i { width: 16px; height: 16px; } .strip { padding-inline: 6px; } .tab { width: 48px; } .big { padding: 0 20px; } }
+@media (max-width: 360px) { .btn { padding: 0 18px; } .device .tile { padding: 0; } .device .tile .fav { width: 24px; height: 24px; border-radius: 8px; } .device .tile .fav .i { width: 16px; height: 16px; } .strip { padding-inline: 6px; } .tab { width: 48px; } .big { padding: 0 20px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation: none !important; }
 }
