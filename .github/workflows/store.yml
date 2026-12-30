@@ -41,5 +41,5 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           STORE_TOKEN: ${{ steps.auth.outputs.access_token }}
-          PUBLISHER_ID: 未設定
+          PUBLISHER_ID: cb5e89c2-a268-4cfe-94f0-497e4f234bb3
           ITEM_ID: liiedanjdbhlmcfhbmboiandmldhchbg
