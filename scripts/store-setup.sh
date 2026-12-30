@@ -8,13 +8,15 @@ REPO_ID=1516548176
 OWNER_ID=90015796
 CONDITION="assertion.repository_id == '$REPO_ID' && assertion.repository_owner_id == '$OWNER_ID' && assertion.workflow_ref == '$REPO/.github/workflows/store.yml@refs/heads/main'"
 
-retry() { # 作った直後は反映待ちで失敗することがある
-  local i
-  for i in 1 2 3 4 5 6; do
-    "$@" && return
-    echo "反映を待っています ($i/6)"
-    sleep 10
+retry() { # 作った直後のプロジェクトは、権限の反映に7分以上かかることがある
+  local i log
+  log=$(mktemp)
+  for i in $(seq 1 40); do
+    "$@" 2>"$log" && return
+    echo "Google Cloudの反映を待っています ($i/40)" >&2
+    sleep 20
   done
+  cat "$log" >&2
   return 1
 }
 
