@@ -1,0 +1,45 @@
+name: ストアへの提出
+
+# 手動でだけ動く。main以外から動かしても、Google Cloud側の条件で認証が通らない。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: status は状態の確認だけ、submit は審査への提出
+        type: choice
+        options: [status, submit]
+        default: status
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: store
+  cancel-in-progress: false
+
+jobs:
+  store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/pack.mjs
+      - id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: 未設定
+          service_account: 未設定
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 1200s
+          create_credentials_file: false
+      - run: node scripts/store.mjs "$MODE"
+        env:
+          MODE: ${{ inputs.mode }}
+          STORE_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PUBLISHER_ID: 未設定
+          ITEM_ID: liiedanjdbhlmcfhbmboiandmldhchbg
