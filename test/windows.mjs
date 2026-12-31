@@ -560,10 +560,56 @@ try {
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }, sessionId);
     await sleep(500);
     eq('線画の項目は線のアイコンが開き、色を選んでも画面は閉じず、許可の確認も出ない', [clicked, await run(state)], [[true, '青', 'true'], [true, '紫', 'true,true']]);
+    await run(`(() => {
+      globalThis.picked = [];
+      new MutationObserver((list) => list.forEach(({ target }) => target.getAttribute('aria-checked') === 'true' && picked.push(target.getAttribute('aria-label'))))
+        .observe(document.getElementById('lineColors'), { subtree: true, attributeFilter: ['aria-checked'] });
+    })()`);
+    for (const [key, code] of [['ArrowRight', 39], ['ArrowRight', 39], ['ArrowLeft', 37], ['ArrowLeft', 37]]) {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
+    }
+    await sleep(500);
+    eq('色を続けて移っても、選択の表示は前の色に戻らない', await run(`picked.join()`), '桃,灰,桃,紫');
     await send('Target.closeTarget', { targetId });
   }
   await sleep(2500);
   eq('色だけを変えると、形は同じで色が変わり、同期データにも入る', [await lineState('home', '#9166DB'), await sentLine()], [['home', '#9166DB', true, '変更後'], 'color,#9166DB line,home']);
+  // 押した直後にパネルが閉じても、選んだ内容は失われない。押すのと同じ処理の中で閉じる。
+  const pickAndClose = async (tab, choices) => {
+    await ev((testPick) => chrome.storage.session.set({ testPick }).then(() => 0), [tab, choices]);
+    await inPage(async () => {
+      await render();
+      const { testItem, testPick: [tabId, selectors] } = await chrome.storage.session.get(['testItem', 'testPick']);
+      openSheet(testItem);
+      document.getElementById('iconButton').click();
+      document.getElementById(tabId).click();
+      for (const selector of selectors) document.querySelector(selector).click();
+      window.close();
+    });
+  };
+  // background.js が絵を作ってタブに反映するまで、少しの間は待つ。
+  const settled = async (read, want) => {
+    let got = await read();
+    for (let i = 0; i < 20 && JSON.stringify(got) !== JSON.stringify(want); i++) {
+      await sleep(100);
+      got = await read();
+    }
+    return got;
+  };
+  const namedState = (key, make) => async () => {
+    const i = await icon();
+    return [i?.[key], i?.data === (await ev(make)), await shownIcon()];
+  };
+  await pickAndClose('lineTab', ['#lineColors [aria-label="赤"]', '#lineColors [aria-label="橙"]']);
+  const orange = ['home', '#DD7323', true, '変更後'];
+  eq('色を続けて押した直後に閉じても、最後の色に変わる', await settled(() => lineState('home', '#DD7323'), orange), orange);
+  await pickAndClose('glyphTab', ['#glyphs [aria-label="メール"]']);
+  const mail = ['mail', true, '変更後'];
+  eq('用意したアイコンを押した直後に閉じても、そのアイコンに変わる', await settled(namedState('glyph', async () => (await glyphIcon('mail')).data), mail), mail);
+  await pickAndClose('emojiTab', ['#emoji button[value="📅"]']);
+  const emoji = ['📅', true, '変更後'];
+  eq('絵文字を押した直後に閉じても、その絵文字に変わる', await settled(namedState('emoji', async () => (await emojiIcon('📅')).data), emoji), emoji);
+  await sleep(2500);
   const receiveLine = (line, color) => ev(([id, l, c]) => chrome.storage.sync.set({ [`c:${id}`]: { line: l, color: c } }), [bId, line, color]);
   await receiveLine('mail', '#D9568F');
   await sleep(2500);

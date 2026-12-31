@@ -92,8 +92,7 @@ async function receiveIcon(id, value) {
   if (!(await getItems()).some((i) => i.id === id)) return;
   const tabIds = Object.entries(await getBind()).filter(([, i]) => i === id).map(([key]) => Number(key));
   if (value.gone) return clearIcon(id, tabIds);
-  const { emoji, glyph, line, color, data } = value;
-  await saveIcon(id, emoji ? await emojiIcon(emoji) : glyph ? await glyphIcon(glyph) : line ? await lineIcon(line, color) : { data });
+  await saveIcon(id, await makeIcon(value));
   for (const tabId of tabIds) await paintTab(tabId);
 }
 async function receiveOrder(ids) {

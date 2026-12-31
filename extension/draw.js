@@ -1,4 +1,5 @@
 // 絵文字、画像、用意したアイコン、線のアイコンから64pxのアイコンを作る処理。パネルと background.js の両方で使う。
+// 選んだ絵文字、用意したアイコン、線のアイコンの絵は、background.js が makeIcon で作る。パネルは名前を送るだけで、描き終わりを待たない。
 const ICON_SIZE = 64;
 const ICON_LIMIT = 7000; // 1項目あたりの文字数の上限。同期機能の上限（1項目8,192バイト）に収める。
 
@@ -101,4 +102,10 @@ async function lineIcon(name, color) {
     c.stroke(new Path2D(LINES[name]));
   });
   return { line: name, color, data: await encode(canvas) };
+}
+// { emoji }、{ glyph }、{ line, color } に絵（data）を付ける。画像のようにすでに data があるものは、そのまま返す。
+async function makeIcon(icon) {
+  const { data, emoji, glyph, line, color } = icon;
+  if (data) return icon;
+  return emoji ? emojiIcon(emoji) : glyph ? glyphIcon(glyph) : lineIcon(line, color);
 }

@@ -31,7 +31,7 @@ async function imageIcon(file) {
   }
 }
 
-// 一覧は、初めて表示したときにだけ作る。
+// 一覧は、初めて表示したときにだけ作る。onPick には選んだ内容だけを渡す（draw.js の makeIcon）。
 function fillGlyphs(box, onPick) {
   if (box.dataset.filled) return;
   box.dataset.filled = 'true';
@@ -40,7 +40,7 @@ function fillGlyphs(box, onPick) {
     el.setAttribute('aria-label', label);
     el.title = label;
     el.append(Object.assign(document.createElement('img'), { src: `glyphs/${name}.png`, alt: '' }));
-    el.addEventListener('click', async () => onPick(await glyphIcon(name)));
+    el.addEventListener('click', () => onPick({ glyph: name }));
     return el;
   }));
 }
@@ -75,7 +75,7 @@ function fillLines(box, onPick, onColor) {
     el.setAttribute('aria-label', label);
     el.title = label;
     el.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name]}"/></svg>`;
-    el.addEventListener('click', async () => onPick(await lineIcon(name, box.dataset.color)));
+    el.addEventListener('click', () => onPick({ line: name, color: box.dataset.color }));
     return el;
   }));
 }
@@ -95,7 +95,7 @@ function fillEmoji(box, onPick) {
   box.append(...[...list].map((emoji) => {
     const el = document.createElement('button');
     el.textContent = el.value = emoji;
-    el.addEventListener('click', async () => onPick(await emojiIcon(emoji)));
+    el.addEventListener('click', () => onPick({ emoji }));
     return el;
   }));
 }

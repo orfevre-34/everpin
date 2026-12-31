@@ -540,12 +540,12 @@ const actions = {
     await setItems(rearrange(items, ids.map((id) => items.find((i) => i.id === id)).filter(Boolean)));
     await moveTabs();
   },
-  // iconを省くと、サイト本来のアイコンに戻す。
+  // iconは、絵を持つもの（{ data }）か、選んだ内容だけのもの（draw.js の makeIcon）。省くと、サイト本来のアイコンに戻す。
   async setIcon({ itemId, icon }) {
     const { item, tab } = await find(itemId);
     if (!item) return;
     if (!icon) return clearIcon(itemId, tab ? [tab.id] : []);
-    await saveIcon(itemId, icon);
+    await saveIcon(itemId, await makeIcon(icon));
     if (tab) await paintTab(tab.id);
   },
   chooseImage,

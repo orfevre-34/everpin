@@ -285,12 +285,16 @@ const allowIcon = (item) => {
   const origins = iconSites(item);
   if (origins.length) chrome.permissions.request({ origins }).catch((e) => console.warn('[Everpin]', e)).then(refresh);
 };
+// 押した時点で、待たずに選んだ内容を送る。絵を描き終えてから送ると、その前にパネルが閉じたときに変更が失われる。
+// 許可の画面が出るとパネルが閉じることがあるため、先に保存を頼む。
+function saveChoice(item, icon) {
+  send({ type: 'setIcon', itemId: item.id, icon });
+  allowIcon(item);
+}
 function pickIcon(icon) {
   const item = view.items.find((i) => i.id === sheet);
   if (!item) return;
-  // 許可の画面が出るとパネルが閉じることがあるため、先に保存を頼む。
-  send({ type: 'setIcon', itemId: item.id, icon });
-  allowIcon(item);
+  saveChoice(item, icon);
   setPicking(false);
   $('iconButton').classList.add('changed');
 }
@@ -320,17 +324,12 @@ function showColor() {
   }
 }
 // 今のアイコンが線画なら、色を選んだ時点で塗り直す。形は変えず、選ぶ画面は開いたままにする。
-async function pickColor(color) {
+function pickColor(color) {
   lineColor = color;
   renderSheet();
   const item = view.items.find((i) => i.id === sheet);
   const line = view.icons[sheet]?.line;
-  if (!item || !line) return;
-  const icon = await lineIcon(line, color);
-  if (color !== lineColor) return; // 描いている間に、別の色が選ばれた
-  // pickIcon と同じく、先に保存を頼む。
-  send({ type: 'setIcon', itemId: item.id, icon });
-  allowIcon(item);
+  if (item && line) saveChoice(item, { line, color });
 }
 for (const [tabId, listId] of PICKER_TABS) $(tabId).addEventListener('click', () => showList(listId));
 $('pickerTabs').addEventListener('keydown', (e) => {
