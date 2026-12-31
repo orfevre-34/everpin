@@ -12,7 +12,7 @@ const favs=async()=>{const o=[];for(const t of await pinned())o.push(t.u+'='+awa
 await h.pin('csp');await h.pin('busy');await h.pin('nolink');await h.ev(u=>chrome.tabs.create({url:u}),h.u('x'));await sleep(800);
 h.eq('no host permission at install',await perms(),[]);
 await h.open();await h.click('.tile:nth-child(1) .menu');await sleep(400);h.shot('/tmp/i1.png');
-let t0=Date.now();await h.click('#iconButton');await sleep(700);h.shot('/tmp/i2.png');console.log('    emoji',await h.pe(`$('emoji').children.length`),'fill ms',await h.pe(`(()=>{const d=document.createElement('div'),t=performance.now();fillEmoji(d,()=>{});return performance.now()-t})()`));
+let t0=Date.now();await h.click('#iconButton');await sleep(700);h.shot('/tmp/i2.png');await h.click('#emojiTab');await sleep(500);console.log('    emoji',await h.pe(`$('emoji').children.length`),'fill ms',await h.pe(`(()=>{const d=document.createElement('div'),t=performance.now();fillEmoji(d,()=>{});return performance.now()-t})()`));
 h.eq('access note is visible before any prompt',await h.pe(`(()=>{const b=$('accessNote').getBoundingClientRect();return b.height>10&&b.bottom<600&&$('accessNote').textContent})()`),'アイコンを変えるには、127.0.0.1 のデータの読み取りと変更の許可が必要です（このサイトのみ）。');h.eq('sheet fits',await h.pe(`document.querySelector('.panel').getBoundingClientRect().top>=0&&document.body.scrollTop===0`),true);
 await h.click('#emoji button[value="📅"]');await sleep(1200);h.shot('/tmp/i3.png');
 console.log('    popup open during prompt:',await h.isOpen());

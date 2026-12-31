@@ -1,4 +1,4 @@
-// アイコンの選択肢（絵文字）の一覧と、画像の読み込み。
+// アイコンの選択肢（用意したアイコンと絵文字）の一覧と、画像の読み込み。
 
 // よく使いそうなものを先頭に置き、残りは種類ごとに並べる。
 const FAVORITES = ['✉️', '📅', '💬', '📝', '🎵', '🎬', '📷', '🛒', '💰', '📊', '⚙️', '❤️', '⭐', '☀️', '☁️', '✏️', '✈️', '☎️', '▶️', '🏠', '📚'];
@@ -31,7 +31,20 @@ async function imageIcon(file) {
   }
 }
 
-// 一覧は、初めて開いたときにだけ作る。
+// 一覧は、初めて表示したときにだけ作る。
+function fillGlyphs(box, onPick) {
+  if (box.dataset.filled) return;
+  box.dataset.filled = 'true';
+  box.append(...GLYPHS.map(([name, label]) => {
+    const el = document.createElement('button');
+    el.setAttribute('aria-label', label);
+    el.title = label;
+    el.append(Object.assign(document.createElement('img'), { src: `glyphs/${name}.png`, alt: '' }));
+    el.addEventListener('click', async () => onPick(await glyphIcon(name)));
+    return el;
+  }));
+}
+
 function fillEmoji(box, onPick) {
   if (box.dataset.filled) return;
   box.dataset.filled = 'true';

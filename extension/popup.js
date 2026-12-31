@@ -160,6 +160,12 @@ function renderSheet() {
     $('iconAllow').hidden = !view.locked.has(item.id);
     $('iconReset').hidden = !view.icons[item.id];
     $('iconPicker').hidden = !picking;
+    for (const [tabId, listId] of PICKER_TABS) {
+      const on = listId === pickerList;
+      attr($(tabId), 'aria-selected', String(on));
+      $(tabId).tabIndex = on ? 0 : -1;
+      $(listId).hidden = !on;
+    }
     $('urlForm').hidden = picking;
     // 入力の途中で描き直しが来ても、書きかけの文字は残す。
     const input = $('urlInput');
@@ -270,6 +276,8 @@ async function remove(itemId) {
 
 // ---- アイコン ----
 let picking = false;
+const PICKER_TABS = [['glyphTab', 'glyphs'], ['emojiTab', 'emoji']]; // [タブ, 一覧]
+let pickerList = 'glyphs';
 // アイコンを変えるサイトへの許可を求める。許可が得られると、background.js がタブに反映する。
 const allowIcon = (item) => {
   const origins = iconSites(item);
@@ -286,9 +294,24 @@ function pickIcon(icon) {
 }
 function setPicking(on) {
   picking = on;
-  renderSheet();
-  if (on) fillEmoji($('emoji'), pickIcon);
+  // 開くときは、今のアイコンがある方の一覧を見せる。
+  if (on) showList(view.icons[sheet]?.emoji ? 'emoji' : 'glyphs');
+  else renderSheet();
 }
+function showList(listId) {
+  pickerList = listId;
+  renderSheet();
+  (listId === 'emoji' ? fillEmoji : fillGlyphs)($(listId), pickIcon);
+}
+for (const [tabId, listId] of PICKER_TABS) $(tabId).addEventListener('click', () => showList(listId));
+$('pickerTabs').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  // タブは2つなので、どちらの矢印でも、もう一方へ移る。
+  const [tabId, listId] = PICKER_TABS.find(([, id]) => id !== pickerList);
+  showList(listId);
+  $(tabId).focus();
+});
 
 // 刺す: 持ち上げて運ぶ → 降ろす → 刺さった瞬間にカードが沈み、一覧に加わる
 async function stick() {

@@ -1,7 +1,15 @@
-// 絵文字や画像から64pxのアイコンを作る処理。パネルと background.js の両方で使う。
+// 絵文字、画像、用意したアイコンから64pxのアイコンを作る処理。パネルと background.js の両方で使う。
 const ICON_SIZE = 64;
 const ICON_LIMIT = 7000; // 1項目あたりの文字数の上限。同期機能の上限（1項目8,192バイト）に収める。
 
+// 用意したアイコン。glyphs/<名前>.png と、読み上げと吹き出しに使う名前。
+// 名前は同期データに入るため、公開した後は変えたり消したりしない。
+const GLYPHS = [
+  ['home', '家'], ['mail', 'メール'], ['chat', 'チャット'], ['calendar', 'カレンダー'], ['check', 'チェックリスト'], ['note', 'メモ'],
+  ['folder', 'フォルダ'], ['chart', 'グラフ'], ['code', 'コード'], ['search', '検索'], ['book', '本'], ['play', '動画'], ['music', '音楽'],
+  ['photo', 'カメラ'], ['game', 'ゲーム'], ['cart', 'カート'], ['coin', 'お金'], ['map', '地図'], ['star', '星'], ['heart', 'ハート'],
+  ['sparkle', 'きらめき'], ['cup', 'カップ'], ['gear', '歯車'], ['cloud', '天気'], ['people', '人'], ['work', '仕事'],
+];
 function drawIcon(paint, size = ICON_SIZE) {
   const canvas = new OffscreenCanvas(size, size);
   paint(canvas.getContext('2d', { willReadFrequently: true }), size);
@@ -27,10 +35,11 @@ function hasGlyph(emoji) {
   return false;
 }
 
-async function dataUrl(canvas, type, quality) {
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type, quality })).arrayBuffer());
-  return `data:${type};base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))}`;
+async function blobUrl(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return `data:${blob.type};base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))}`;
 }
+const dataUrl = async (canvas, type, quality) => blobUrl(await canvas.convertToBlob({ type, quality }));
 // 上限に収まるまで、画質、大きさの順に落とす。
 async function encode(canvas) {
   const png = await dataUrl(canvas, 'image/png');
@@ -46,3 +55,8 @@ async function encode(canvas) {
 }
 
 const emojiIcon = async (emoji) => ({ emoji, data: await encode(drawEmoji(emoji)) });
+// service workerはSVGを画像として読めないため、同梱のPNGを使う。
+async function glyphIcon(name) {
+  const res = await fetch(chrome.runtime.getURL(`glyphs/${name}.png`));
+  return { glyph: name, data: await blobUrl(await res.blob()) };
+}

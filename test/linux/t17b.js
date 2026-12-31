@@ -1,6 +1,6 @@
 module.exports=async(h,sleep)=>{const {fav,perms,pinned,favs}=h;const fs=require('fs');
 const menu=async n=>{if(!await h.isOpen())await h.open();await h.pe('picking=false;closeSheet()');await h.click(`.tile:nth-child(${n}) .menu`);await sleep(400)};
-const pick=async(n,e)=>{await menu(n);await h.click('#iconButton');await sleep(500);await h.click(`#emoji button[value="${e}"]`);await sleep(1200)};
+const pick=async(n,e)=>{await menu(n);await h.click('#iconButton');await sleep(500);await h.click('#emojiTab');await sleep(500);await h.click(`#emoji button[value="${e}"]`);await sleep(1200)};
 h.x('key space');await sleep(1500);h.shot('/tmp/j1.png');
 h.eq('allowed: applied under strict CSP',[await perms(),(await favs()).split(' ')[0]],[['http://127.0.0.1/*'],'csp=custom']);
 await pick(2,'🎵');h.eq('second item on same site: no prompt',await h.isOpen(),true);h.shot('/tmp/j2.png');

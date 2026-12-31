@@ -155,10 +155,16 @@ button:active > .face { transform: scale(.96); }
 #accessNote { flex: 1; min-width: 0; margin: 0; font-size: 12px; color: var(--sub); overflow-wrap: anywhere; }
 #iconAllow { flex: none; width: 44px; height: 44px; background: var(--accent); color: var(--on-accent); }
 #iconAllow:hover { background: var(--accent); }
-#emoji { height: 264px; overflow: hidden auto; margin: 0 -8px 0 4px; display: grid; grid-template-columns: repeat(7, 44px); grid-auto-rows: 44px; scrollbar-width: thin; scrollbar-color: var(--needle) transparent; }
-#emoji button { display: grid; place-items: center; border-radius: 14px; font-size: 24px; line-height: 1; }
-#iconImage, #iconReset { background: var(--bg); box-shadow: inset 0 0 0 3px var(--surface); }
-#emoji button:hover { background: var(--soft); }
+#pickerBar { display: flex; height: 44px; margin: 0 4px; }
+#pickerTabs { display: flex; margin-right: auto; border-radius: 16px; background: var(--bg); }
+/* 透明の枠を取り、地はその内側だけに塗って、選択中の地を溝の中に収める。 */
+#pickerTabs button { display: grid; place-items: center; width: 52px; height: 44px; border: 3px solid transparent; border-radius: 16px; background-clip: padding-box; color: var(--sub); }
+#pickerTabs button[aria-selected="true"] { background-color: var(--accent); color: var(--on-accent); }
+.choices { height: 220px; overflow: hidden auto; margin: 0 -8px 0 4px; display: grid; grid-template-columns: repeat(7, 47px); grid-auto-rows: 44px; scrollbar-width: thin; scrollbar-color: var(--needle) transparent; }
+.choices button, #iconImage, #iconReset { display: grid; place-items: center; border-radius: 14px; font-size: 24px; line-height: 1; }
+.choices img { width: 28px; height: 28px; }
+#iconImage, #iconReset { width: 44px; background: var(--bg); box-shadow: inset 0 0 0 3px var(--surface); }
+.choices button:hover, #iconImage:hover, #iconReset:hover { background: var(--soft); }
 #doRemove { flex: none; width: 40px; height: 40px; }
 #doRemove:hover { color: var(--error); }
 #urlForm { display: flex; gap: 8px; margin: 0 4px; }

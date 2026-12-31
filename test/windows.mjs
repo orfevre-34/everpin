@@ -414,6 +414,69 @@ try {
   });
   await sleep(500);
   eq('絵文字のアイコンに変わる', await shownIcon(), '変更後');
+  // アイコンを選ぶ画面を、パネルと同じ手順で開く。最初の項目はアイコンを変えていない。
+  eq('用意したアイコンと絵文字をタブで切り替えられる', await inPage(async () => {
+    await render();
+    const $ = (id) => document.getElementById(id);
+    const shown = () => ['glyphs', 'emoji'].filter((id) => $(id).checkVisibility()).join();
+    openSheet(view.items[0].id);
+    $('iconButton').click();
+    const got = [shown(), $('emoji').children.length];
+    $('emojiTab').click();
+    renderSheet();
+    got.push(shown(), $('emoji').children.length > 100);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowRight']) {
+      document.activeElement.blur();
+      $('pickerTabs').querySelector('[aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      got.push(`${shown()} ${document.activeElement.id}`);
+    }
+    closeSheet();
+    openSheet((await chrome.storage.session.get('testItem')).testItem);
+    $('iconButton').click();
+    got.push(shown());
+    return got;
+  }), ['glyphs', 0, 'emoji', true, 'glyphs glyphTab', 'emoji emojiTab', 'glyphs glyphTab', 'emoji']);
+  eq('用意したアイコンが26個並び、どれもアイコンにできる', await inPage(async () => {
+    await render();
+    openSheet(view.items[0].id);
+    document.getElementById('iconButton').click();
+    const imgs = [...document.querySelectorAll('#glyphs button img')];
+    // このページは裏のタブで開くため、decode()ではなく読み込みの完了を待つ。
+    await Promise.all(imgs.map((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r; })));
+    const icons = await Promise.all(GLYPHS.map(([name]) => glyphIcon(name)));
+    return [imgs.length, imgs.filter((i) => i.naturalWidth > 0).length,
+      icons.filter((i, n) => i?.glyph === GLYPHS[n][0] && i.data.startsWith('data:image/png;') && i.data.length <= ICON_LIMIT).length];
+  }), [26, 26, 26]);
+  await inPage(async () => {
+    await render();
+    openSheet((await chrome.storage.session.get('testItem')).testItem);
+    document.getElementById('iconButton').click();
+    document.getElementById('glyphTab').click();
+    document.querySelector('#glyphs [aria-label="メール"]').click();
+    await new Promise((r) => setTimeout(r, 500));
+  });
+  await sleep(500);
+  const icon = () => ev(async (id) => (await getIcons())[id], bId);
+  eq('用意したアイコンを押すと、そのアイコンに変わる', [(await icon())?.glyph, await shownIcon()], ['mail', '変更後']);
+  // 用意したアイコンは名前で同期する。
+  const sentIcon = () => ev(async (id) => (await chrome.storage.sync.get(`c:${id}`))[`c:${id}`], bId);
+  const receive = (glyph) => ev(([id, g]) => chrome.storage.sync.set({ [`c:${id}`]: { glyph: g } }), [bId, glyph]);
+  await sleep(2500);
+  eq('用意したアイコンは、名前だけが同期データに入る', await sentIcon(), { glyph: 'mail' });
+  await receive('calendar');
+  await sleep(2500);
+  const calendar = await ev(async () => (await glyphIcon('calendar')).data);
+  const got = await icon();
+  eq('届いた名前から絵を用意して、タブのアイコンを変える', [got?.glyph, got?.data === calendar, calendar.startsWith('data:image/png;'), await shownIcon()], ['calendar', true, true, '変更後']);
+  await receive('unknown-x');
+  await sleep(2500);
+  eq('知らない名前が届いても、手元のアイコンも同期データも変えない', [(await icon())?.glyph, await shownIcon(), await sentIcon()], ['calendar', '変更後', { glyph: 'unknown-x' }]);
+  // 後の「選んだ画像をアイコンにできる」は絵文字でないことを確かめるため、絵文字に戻しておく。
+  await inPage(async () => {
+    const { testItem } = await chrome.storage.session.get('testItem');
+    await chrome.runtime.sendMessage({ type: 'setIcon', itemId: testItem, icon: await emojiIcon('📅') });
+  });
+  await sleep(500);
   const bTab = async () => (await ev(() => chrome.tabs.query({ pinned: true })))[1];
   await nav((await bTab()).id, 'b/deep');
   eq('ページを移動してもアイコンが残る', await shownIcon(), '変更後');
