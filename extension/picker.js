@@ -1,4 +1,4 @@
-// アイコンの選択肢（用意したアイコンと絵文字）の一覧と、画像の読み込み。
+// アイコンの選択肢（用意したアイコン、線のアイコン、絵文字）の一覧と、画像の読み込み。
 
 // よく使いそうなものを先頭に置き、残りは種類ごとに並べる。
 const FAVORITES = ['✉️', '📅', '💬', '📝', '🎵', '🎬', '📷', '🛒', '💰', '📊', '⚙️', '❤️', '⭐', '☀️', '☁️', '✏️', '✈️', '☎️', '▶️', '🏠', '📚'];
@@ -41,6 +41,41 @@ function fillGlyphs(box, onPick) {
     el.title = label;
     el.append(Object.assign(document.createElement('img'), { src: `glyphs/${name}.png`, alt: '' }));
     el.addEventListener('click', async () => onPick(await glyphIcon(name)));
+    return el;
+  }));
+}
+
+// 色の行と、線画の一覧。選んでいる色は、パネルが box.dataset.color に入れる。
+function fillLines(box, onPick, onColor) {
+  if (box.dataset.filled) return;
+  box.dataset.filled = 'true';
+  const [colors, list] = box.children;
+  colors.append(...LINE_COLORS.map(([color, label]) => {
+    const el = document.createElement('button');
+    el.setAttribute('role', 'radio');
+    el.setAttribute('aria-label', label);
+    el.title = label;
+    el.value = color;
+    el.style.color = color;
+    el.addEventListener('click', () => onColor(color));
+    return el;
+  }));
+  // ラジオボタンの操作にそろえ、矢印キーで移った先をそのまま選ぶ。端では反対側へ回る。
+  colors.addEventListener('keydown', (e) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const all = [...colors.children];
+    const next = all[(all.indexOf(e.target) + step + all.length) % all.length];
+    next.focus();
+    next.click();
+  });
+  list.append(...GLYPHS.map(([name, label]) => {
+    const el = document.createElement('button');
+    el.setAttribute('aria-label', label);
+    el.title = label;
+    el.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name]}"/></svg>`;
+    el.addEventListener('click', async () => onPick(await lineIcon(name, box.dataset.color)));
     return el;
   }));
 }

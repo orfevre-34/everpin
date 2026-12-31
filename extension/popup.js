@@ -166,6 +166,7 @@ function renderSheet() {
       $(tabId).tabIndex = on ? 0 : -1;
       $(listId).hidden = !on;
     }
+    showColor();
     $('urlForm').hidden = picking;
     // 入力の途中で描き直しが来ても、書きかけの文字は残す。
     const input = $('urlInput');
@@ -276,8 +277,9 @@ async function remove(itemId) {
 
 // ---- アイコン ----
 let picking = false;
-const PICKER_TABS = [['glyphTab', 'glyphs'], ['emojiTab', 'emoji']]; // [タブ, 一覧]
+const PICKER_TABS = [['glyphTab', 'glyphs'], ['lineTab', 'lines'], ['emojiTab', 'emoji']]; // [タブ, 一覧]
 let pickerList = 'glyphs';
+let lineColor = LINE_COLORS[0][0]; // 線のアイコンの一覧で選んでいる色
 // アイコンを変えるサイトへの許可を求める。許可が得られると、background.js がタブに反映する。
 const allowIcon = (item) => {
   const origins = iconSites(item);
@@ -294,21 +296,49 @@ function pickIcon(icon) {
 }
 function setPicking(on) {
   picking = on;
-  // 開くときは、今のアイコンがある方の一覧を見せる。
-  if (on) showList(view.icons[sheet]?.emoji ? 'emoji' : 'glyphs');
-  else renderSheet();
+  if (!on) return renderSheet();
+  // 開くときは、今のアイコンがある一覧を見せる。線のアイコンなら、色もその色にする。
+  const icon = view.icons[sheet];
+  lineColor = icon?.line ? icon.color : LINE_COLORS[0][0];
+  showList(icon?.emoji ? 'emoji' : icon?.line ? 'lines' : 'glyphs');
 }
 function showList(listId) {
   pickerList = listId;
+  if (listId === 'emoji') fillEmoji($(listId), pickIcon);
+  else if (listId === 'lines') fillLines($(listId), pickIcon, pickColor);
+  else fillGlyphs($(listId), pickIcon);
   renderSheet();
-  (listId === 'emoji' ? fillEmoji : fillGlyphs)($(listId), pickIcon);
+}
+function showColor() {
+  $('lines').dataset.color = lineColor;
+  $('lineList').style.color = lineColor;
+  const radios = [...$('lineColors').children];
+  const checked = radios.find((el) => el.value.toLowerCase() === lineColor.toLowerCase());
+  for (const el of radios) {
+    attr(el, 'aria-checked', String(el === checked));
+    el.tabIndex = el === (checked ?? radios[0]) ? 0 : -1; // 一覧にない色でも、キーボードで色の行に移れるようにする
+  }
+}
+// 今のアイコンが線画なら、色を選んだ時点で塗り直す。形は変えず、選ぶ画面は開いたままにする。
+async function pickColor(color) {
+  lineColor = color;
+  renderSheet();
+  const item = view.items.find((i) => i.id === sheet);
+  const line = view.icons[sheet]?.line;
+  if (!item || !line) return;
+  const icon = await lineIcon(line, color);
+  if (color !== lineColor) return; // 描いている間に、別の色が選ばれた
+  // pickIcon と同じく、先に保存を頼む。
+  send({ type: 'setIcon', itemId: item.id, icon });
+  allowIcon(item);
 }
 for (const [tabId, listId] of PICKER_TABS) $(tabId).addEventListener('click', () => showList(listId));
 $('pickerTabs').addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   e.preventDefault();
-  // タブは2つなので、どちらの矢印でも、もう一方へ移る。
-  const [tabId, listId] = PICKER_TABS.find(([, id]) => id !== pickerList);
+  // 端では反対側へ回る。
+  const n = PICKER_TABS.findIndex(([, id]) => id === pickerList);
+  const [tabId, listId] = PICKER_TABS.at((n + (e.key === 'ArrowRight' ? 1 : -1)) % PICKER_TABS.length);
   showList(listId);
   $(tabId).focus();
 });

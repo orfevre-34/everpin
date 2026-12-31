@@ -415,17 +415,20 @@ try {
   await sleep(500);
   eq('絵文字のアイコンに変わる', await shownIcon(), '変更後');
   // アイコンを選ぶ画面を、パネルと同じ手順で開く。最初の項目はアイコンを変えていない。
-  eq('用意したアイコンと絵文字をタブで切り替えられる', await inPage(async () => {
+  eq('用意したアイコン、線のアイコン、絵文字をタブで切り替えられる', await inPage(async () => {
     await render();
     const $ = (id) => document.getElementById(id);
-    const shown = () => ['glyphs', 'emoji'].filter((id) => $(id).checkVisibility()).join();
+    const shown = () => ['glyphs', 'lines', 'emoji'].filter((id) => $(id).checkVisibility()).join();
     openSheet(view.items[0].id);
     $('iconButton').click();
-    const got = [shown(), $('emoji').children.length];
+    const got = [shown(), $('emoji').children.length, $('lineList').children.length];
+    $('lineTab').click();
+    renderSheet();
+    got.push(shown());
     $('emojiTab').click();
     renderSheet();
     got.push(shown(), $('emoji').children.length > 100);
-    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowRight']) {
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft']) {
       document.activeElement.blur();
       $('pickerTabs').querySelector('[aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
       got.push(`${shown()} ${document.activeElement.id}`);
@@ -435,7 +438,50 @@ try {
     $('iconButton').click();
     got.push(shown());
     return got;
-  }), ['glyphs', 0, 'emoji', true, 'glyphs glyphTab', 'emoji emojiTab', 'glyphs glyphTab', 'emoji']);
+  }), ['glyphs', 0, 0, 'lines', 'emoji', true, 'glyphs glyphTab', 'lines lineTab', 'emoji emojiTab', 'lines lineTab', 'glyphs glyphTab', 'emoji emojiTab', 'emoji']);
+  eq('線画が26個、色が10個並び、色を選ぶと線画の色が変わる', await inPage(async () => {
+    await render();
+    const $ = (id) => document.getElementById(id);
+    openSheet(view.items[0].id);
+    $('iconButton').click();
+    $('lineTab').click();
+    const radios = [...$('lineColors').children];
+    const shapes = [...$('lineList').children];
+    const stroke = () => [...new Set(shapes.map((b) => getComputedStyle(b.querySelector('path')).stroke))].join();
+    const checked = () => radios.filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.getAttribute('aria-label')).join();
+    const tabbable = () => radios.filter((r) => r.tabIndex === 0).map((r) => r.getAttribute('aria-label')).join();
+    const got = [shapes.length, radios.length, checked(), stroke()];
+    radios[7].click();
+    got.push(checked(), tabbable(), stroke());
+    radios[7].focus();
+    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      got.push(`${checked()} ${document.activeElement.getAttribute('aria-label')}`);
+    }
+    await render();
+    got.push($('lines').checkVisibility(), checked(), stroke());
+    // 3つの一覧は同じ高さで、線のアイコンはスクロールせずに収まる。
+    const height = (id) => $(id).getBoundingClientRect().height;
+    got.push(height('lines'), $('lineList').scrollHeight <= $('lineList').clientHeight);
+    for (const id of ['glyphTab', 'emojiTab']) {
+      $(id).click();
+      got.push(height($(id).getAttribute('aria-controls')));
+    }
+    return got;
+  }), [26, 10, '灰', 'rgb(125, 133, 144)', '青', '青', 'rgb(59, 134, 219)', '紫 紫', '桃 桃', '灰 灰', '桃 桃', true, '桃', 'rgb(217, 86, 143)', 220, true, 220, 220]);
+  eq('線のアイコンは26個とも、上限内のPNGで絵がある', await inPage(async () => {
+    const names = GLYPHS.map(([name]) => name);
+    const icons = await Promise.all(names.map((name) => lineIcon(name, LINE_COLORS[0][0])));
+    const painted = await Promise.all(icons.map(async ({ data }) => {
+      const image = await createImageBitmap(await (await fetch(data)).blob());
+      const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      c.drawImage(image, 0, 0);
+      return image.width === 64 && c.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 0);
+    }));
+    return [Object.keys(LINES).join() === names.join(),
+      icons.filter((i, n) => i.line === names[n] && i.data.startsWith('data:image/png;') && i.data.length <= ICON_LIMIT).length,
+      painted.filter(Boolean).length];
+  }), [true, 26, 26]);
   eq('用意したアイコンが26個並び、どれもアイコンにできる', await inPage(async () => {
     await render();
     openSheet(view.items[0].id);
@@ -471,6 +517,63 @@ try {
   await receive('unknown-x');
   await sleep(2500);
   eq('知らない名前が届いても、手元のアイコンも同期データも変えない', [(await icon())?.glyph, await shownIcon(), await sentIcon()], ['calendar', '変更後', { glyph: 'unknown-x' }]);
+  // 線のアイコン。形の名前と色を同期する。
+  const drawn = (line, color) => ev(async ([l, c]) => (await lineIcon(l, c)).data, [line, color]);
+  const lineState = async (line, color) => {
+    const i = await icon();
+    return [i?.line, i?.color, i?.data === (await drawn(line, color)), await shownIcon()];
+  };
+  const sentLine = async () => Object.entries((await sentIcon()) ?? {}).sort().join(' ');
+  await inPage(async () => {
+    await render();
+    openSheet((await chrome.storage.session.get('testItem')).testItem);
+    document.getElementById('iconButton').click();
+    document.getElementById('lineTab').click();
+    document.querySelector('#lineColors [aria-label="緑"]').click();
+    document.querySelector('#lineList [aria-label="家"]').click();
+    await new Promise((r) => setTimeout(r, 500));
+  });
+  eq('色を選んで線画を押すと、そのアイコンに変わる', await lineState('home', '#2E9E6B'), ['home', '#2E9E6B', true, '変更後']);
+  // 送った直後、その内容の確認が済む前に色を変える。同期側の古い色に戻されないことを確かめる。
+  for (let i = 0; i < 40 && (await sentLine()) !== 'color,#2E9E6B line,home'; i++) await sleep(100);
+  eq('線のアイコンは、名前と色だけが同期データに入る', await sentLine(), 'color,#2E9E6B line,home');
+  // 色の行は実際のマウスとキーで操作し、許可のあるサイトでは確認の画面を待たずに許可が返ることも確かめる。
+  {
+    const { targetId } = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
+    await sleep(1000);
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const run = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+    const at = await run(`(async () => {
+      const real = chrome.permissions.request.bind(chrome.permissions);
+      globalThis.asked = [];
+      chrome.permissions.request = (p) => { const r = real(p); r.then((ok) => asked.push(ok), (e) => asked.push(e.message)); return r; };
+      openSheet((await chrome.storage.session.get('testItem')).testItem);
+      document.getElementById('iconButton').click();
+      await new Promise((r) => setTimeout(r, 400)); // 下から出る動きが終わるまで待つ
+      const b = document.querySelector('#lineColors [aria-label="青"]').getBoundingClientRect();
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    })()`);
+    const state = `[document.getElementById('lines').checkVisibility(), document.querySelector('#lineColors [aria-checked="true"]').getAttribute('aria-label'), asked.join()]`;
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }, sessionId);
+    await sleep(500);
+    const clicked = await run(state);
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }, sessionId);
+    await sleep(500);
+    eq('線画の項目は線のアイコンが開き、色を選んでも画面は閉じず、許可の確認も出ない', [clicked, await run(state)], [[true, '青', 'true'], [true, '紫', 'true,true']]);
+    await send('Target.closeTarget', { targetId });
+  }
+  await sleep(2500);
+  eq('色だけを変えると、形は同じで色が変わり、同期データにも入る', [await lineState('home', '#9166DB'), await sentLine()], [['home', '#9166DB', true, '変更後'], 'color,#9166DB line,home']);
+  const receiveLine = (line, color) => ev(([id, l, c]) => chrome.storage.sync.set({ [`c:${id}`]: { line: l, color: c } }), [bId, line, color]);
+  await receiveLine('mail', '#D9568F');
+  await sleep(2500);
+  eq('届いた名前と色から絵を用意して、タブのアイコンを変える', await lineState('mail', '#D9568F'), ['mail', '#D9568F', true, '変更後']);
+  for (const [line, color] of [['unknown-x', '#3B86DB'], ['toString', '#3B86DB'], ['home', 'red']]) {
+    await receiveLine(line, color);
+    await sleep(2500);
+    eq(`知らない名前や不正な色が届いても、手元も同期データも変えない(${line} ${color})`,
+      [await lineState('mail', '#D9568F'), await sentLine()], [['mail', '#D9568F', true, '変更後'], `color,${color} line,${line}`]);
+  }
   // 後の「選んだ画像をアイコンにできる」は絵文字でないことを確かめるため、絵文字に戻しておく。
   await inPage(async () => {
     const { testItem } = await chrome.storage.session.get('testItem');

@@ -2,8 +2,8 @@
 // 同期が使えない、または切ってあるブラウザでは、端末内の保存だけで動く。
 //
 // storage.sync   i:<id>  { url, title, tone }      登録した項目。外したものは { gone: 時刻 }
-//                c:<id>  { emoji }、{ glyph } または { data }  変えたアイコン。元に戻したものは { gone: 時刻 }
-//                        絵文字と用意したアイコンは名前だけを送り、受け取った端末が絵を用意する
+//                c:<id>  { emoji }、{ glyph }、{ line, color } または { data }  変えたアイコン。元に戻したものは { gone: 時刻 }
+//                        絵文字と用意したアイコンは名前だけ、線のアイコンは名前と色だけを送り、受け取った端末が絵を用意する
 //                o       [id]                      並び順
 // storage.local  agreed: { [key]: mark }   最後にそろえた時点の内容を、比べる形（mark）にしたもの
 //                unsent: { [key]: { mine, theirs } }   容量の都合で送れなかった画像
@@ -26,7 +26,8 @@ const GONE_DAYS = 90; // 消した印を残しておく日数
 function mark(key, value) {
   if (value === undefined) return undefined;
   if (value.gone) return GONE;
-  return JSON.stringify(key.startsWith('i:') ? [value.url, value.tone] : value);
+  // 取り出した値のキーは、入れた順に並ぶとは限らないため、キーが2つ以上ある値は順を決めて比べる。
+  return JSON.stringify(key.startsWith('i:') ? [value.url, value.tone] : value.line ? [value.line, value.color] : value);
 }
 
 async function localState() {
@@ -36,8 +37,8 @@ async function localState() {
   for (const { id, url, title, tone } of items) {
     state[`i:${id}`] = { url, title, tone };
     if (!icons[id]) continue;
-    const { emoji, glyph, data } = icons[id];
-    state[`c:${id}`] = emoji ? { emoji } : glyph ? { glyph } : { data };
+    const { emoji, glyph, line, color, data } = icons[id];
+    state[`c:${id}`] = emoji ? { emoji } : glyph ? { glyph } : line ? { line, color } : { data };
   }
   return state;
 }
@@ -91,7 +92,8 @@ async function receiveIcon(id, value) {
   if (!(await getItems()).some((i) => i.id === id)) return;
   const tabIds = Object.entries(await getBind()).filter(([, i]) => i === id).map(([key]) => Number(key));
   if (value.gone) return clearIcon(id, tabIds);
-  await saveIcon(id, value.emoji ? await emojiIcon(value.emoji) : value.glyph ? await glyphIcon(value.glyph) : { data: value.data });
+  const { emoji, glyph, line, color, data } = value;
+  await saveIcon(id, emoji ? await emojiIcon(emoji) : glyph ? await glyphIcon(glyph) : line ? await lineIcon(line, color) : { data });
   for (const tabId of tabIds) await paintTab(tabId);
 }
 async function receiveOrder(ids) {
@@ -102,12 +104,13 @@ async function receiveOrder(ids) {
   await moveTabs();
 }
 
-// 手元の GLYPHS にない名前は、まだ届いていないものとして扱う。新しいバージョンで絵を増やしても壊れないようにする。
+// 手元の GLYPHS と LINES にない名前は、まだ届いていないものとして扱う。新しいバージョンで絵を増やしても壊れないようにする。
+const isLine = (value) => Object.hasOwn(LINES, value?.line ?? '') && /^#[0-9a-f]{6}$/i.test(value.color);
 const isValid = (key, value) =>
   key === 'o' ? Array.isArray(value)
   : /^[ic]:/.test(key) && value?.gone ? typeof value.gone === 'number'
   : key.startsWith('i:') ? typeof value?.url === 'string' && canRegister(value.url)
-  : key.startsWith('c:') ? typeof value?.emoji === 'string' || GLYPHS.some(([name]) => name === value?.glyph) || /^data:image\//.test(value?.data ?? '')
+  : key.startsWith('c:') ? typeof value?.emoji === 'string' || GLYPHS.some(([name]) => name === value?.glyph) || isLine(value) || /^data:image\//.test(value?.data ?? '')
   : false;
 
 async function syncNow() {
